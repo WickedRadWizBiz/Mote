@@ -90,19 +90,22 @@ Where $\phi$ is latitude in radians and `normSun = clamp((alpha + 30) / 90, 0, 1
 
 ## 3. Cinematic Boot & Idle Lifecycle (`. mote` Choreography)
 
-Mote replaces static splash screens and file browsers with a continuous 4-phase physical motion sequence directly on the atmospheric canvas:
+Mote opens on black with a single mote of dust in a beam of light, which becomes the period in "Mote." and then the page itself. The timeline lives in `src/utils/openingMotion.ts`; `BootChoreography.tsx` draws it to a canvas.
 
 | Phase | Time Window | Visual & Motion Choreography |
 | :--- | :--- | :--- |
-| **Phase 1: Drift** | `0.0s – 1.8s` | A single soft-focus period (`•`, `blur(1.5px)`, `0.85` opacity) floats across the canvas through faint volumetric light shafts (radial glow + directional gradient angled to `palette.lightAngleDeg`). Driven by layered harmonic/Perlin drift: $x(t) = 50 + 8\sin(2.1t) + 6\cos(1.3t)$, $y(t) = 45 + 7\cos(1.8t) + 5\sin(0.9t)$. |
-| **Phase 2: Reveal** | `1.8s – 3.2s` | The period settles at horizontal center (`left: 50%`), `30%` down from the top bezel (`top: 30%`). A blurred accent light beam sweeps left-to-right over `1.1s`, sequentially alpha-revealing `m`, `o`, `t`, `e` (`0.18s` stagger, `0.45s` duration, cubic-bezier `[0.16, 1, 0.3, 1]`) to form `. mote`. |
-| **Phase 3: Glide** | `3.2s – 4.2s` | The letters `mote` dissolve uniformly into the canvas; the solitary `.` glides smoothly (`0.9s`, cubic-bezier `[0.25, 0.1, 0.25, 1]`) from `(50%, 30%)` to the document origin `(12%, 18%)`. |
-| **Phase 4: Breathe** | `4.2s – 5.7s` | Two sister periods join to form a breathing ellipsis (`...`) undulating in a staggered sine wave (`0.15 → 0.90 → 0.15` opacity, `0.95 → 1.10 → 0.95` scale, `2.5s` cycle, `0.45s` stagger), then hands off seamlessly to the live canvas. |
+| **Phase 1: Drift** | `0.0s – 4.2s` | A soft shaft of light fades up on black from the top left. One white mote of dust, about 6px across, floats down across it on slow, fading eddies. It shows only where the light falls on it, glints and changes shape as it tumbles, and comes to rest in the middle of the beam as a round period. |
+| **Phase 2: Word** | `3.9s – 5.7s` | `M`, `o`, `t`, `e` fade in to the left of the dot (`0.16s` stagger, `0.7s` each), forming "Mote." in white Solway Light, while the beam fades out. |
+| **Phase 3: Approach** | `5.7s – 7.6s` | The view flies into the period. The letters grow, and the gaps between them grow faster (`zoom^1.45`), so the word parts and passes out of view until the dot fills the screen. |
+| **Phase 4: Page** | `7.6s – 8.5s` | The filled screen fades to the page, its text and the controls. |
+
+- **Dark palettes**: the dot dims from white to the page color as it grows, so the screen never flashes white at night.
+- **Reduced motion**: when the device asks for it, "Mote." fades in, holds and fades to the page, with no drift or zoom (`2.4s`).
 
 ### Bypass & Replay Controls
-- **Immediate Skip**: Clicking/tapping anywhere or pressing `Space` / `Enter` skips immediately to the canvas.
-- **Direct Autostart**: Visiting `?autostart=1` or `#autostart` bypasses the boot choreography entirely.
-- **Replay**: Accessible at any time via `Menu → Replay ". mote" Boot`.
+- **Immediate Skip**: Clicking/tapping anywhere or pressing `Space` / `Enter` / `Escape` fades to the canvas in `0.3s`.
+- **Direct Autostart**: Visiting `?autostart=1` or `#autostart` bypasses the opening entirely.
+- **Replay**: Accessible at any time via `Menu → Replay opening`.
 
 ### Idle Lifecycle
 Activity (`pointermove`, `pointerdown`, `keydown`) resets the idle timer (`idleTimeSec = 0`), polled every `2s`:
