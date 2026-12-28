@@ -9,10 +9,11 @@ export interface InlineSegment {
   marker: '' | '**' | '__'; // What surrounds the text in the source
 }
 
-const HEADING_LINE = /^\s*(#{1,6})[ \t]+\S/;
+const HEADING_LINE = /^[ \t]*(#{1,6})[ \t]+\S/;
 
-// Bold never runs past a blank line. `__` only counts at word boundaries, so snake__case__names stay literal
-const BOLD = /\*\*(?![\s*])((?:(?!\n\s*\n)[\s\S])*?[^\s*])\*\*|(?<![\p{L}\p{N}_])__(?![\s_])((?:(?!\n\s*\n)[\s\S])*?[^\s_])__(?![\p{L}\p{N}_])/gu;
+// Bold never runs past a blank line or another marker, so an unclosed one cannot swallow later bold.
+// `__` only counts at word boundaries, so snake__case__names stay literal
+const BOLD = /\*\*(?![\s*])((?:(?!\*\*|\n\s*\n)[\s\S])*?[^\s*])\*\*|(?<![\p{L}\p{N}_])__(?![\s_])((?:(?!__|\n\s*\n)[\s\S])*?[^\s_])__(?![\p{L}\p{N}_])/gu;
 
 /**
  * Heading level (1-6) of the first line of the text, or 0 when it is not a heading.
