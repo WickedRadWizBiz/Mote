@@ -22,7 +22,7 @@ No API key or `.env` file is needed. The variables in `.env.example` come from t
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Start the dev server on port 3000 |
-| `npm test` | Run the unit tests (`src/**/*.test.ts`) |
+| `npm test` | Run the unit tests (`*.test.ts` and `*.test.tsx` files under `src`) |
 | `npm run lint` | Type-check without writing files |
 | `npm run build` | Build for production into `dist/` |
 | `npm run preview` | Serve the production build locally |
