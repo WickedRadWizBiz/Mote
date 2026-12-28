@@ -85,9 +85,19 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
   // While the user edits, keep the paragraph split they started with. Otherwise a blank line, an
   // emptied paragraph or a half-typed directive would move other text under the caret.
   // It lapses as soon as rawText changes from anywhere else.
-  const [liveEdit, setLiveEdit] = useState<{ source: ProseSource; rawText: string } | null>(null);
-  const proseSource = liveEdit && liveEdit.rawText === rawText ? liveEdit.source : parsedSource;
+  const [liveEditState, setLiveEdit] = useState<{
+    startedFrom: ProseSource;
+    source: ProseSource;
+    rawText: string;
+  } | null>(null);
+  const liveEdit = liveEditState?.rawText === rawText ? liveEditState : null;
+  const proseSource = liveEdit?.source ?? parsedSource;
   const proseParagraphs = proseSource.paragraphs;
+
+  // A new split gets new elements. The browser's undo history is tied to elements, so reusing one
+  // for different text would let Ctrl+Z write old text into another paragraph or document.
+  const startedFrom = liveEdit?.startedFrom ?? parsedSource;
+  const splitKey = useMemo(() => Math.random().toString(36).slice(2), [startedFrom]);
 
   // Baseline grid line-height in pixels
   const baselinePx = baselineGrid === '8pt' ? 16 : baselineGrid === '12pt' ? 24 : baselineGrid === '16pt' ? 32 : 0;
@@ -271,7 +281,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
       paragraphs: proseParagraphs.map((text, i) => (i === pIdx ? newParaText : text)),
     };
     const updatedRawText = joinProseSource(source);
-    setLiveEdit({ source, rawText: updatedRawText });
+    setLiveEdit({ startedFrom, source, rawText: updatedRawText });
     onChangeRawText(updatedRawText);
   };
 
@@ -607,7 +617,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
 
                 return (
                   <EditableParagraph
-                    key={pIdx}
+                    key={`${splitKey}-${pIdx}`}
                     text={para}
                     onPointerDown={(e) => handleParagraphPointerDown(pIdx, e)}
                     onPointerMove={handleParagraphPointerMove}
@@ -645,7 +655,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
 
                   return (
                     <EditableParagraph
-                      key={actualIdx}
+                      key={`${splitKey}-${actualIdx}`}
                       text={para}
                       onPointerDown={(e) => handleParagraphPointerDown(actualIdx, e)}
                       onPointerMove={handleParagraphPointerMove}

@@ -1,6 +1,6 @@
 /**
  * The only two places that move paragraph text between Markdown source and the page.
- * They must stay inverses: readParagraphText(el) after writeParagraphText(el, text) returns text.
+ * They must stay inverses: reading an element back returns the text that was written to it.
  */
 
 export function writeParagraphText(el: HTMLElement, text: string): void {
@@ -16,6 +16,6 @@ export function readParagraphText(el: HTMLElement): string {
   };
   walk(el);
 
-  // Browsers keep a trailing <br> only to give the last (or an empty) line its height
-  return el.lastChild?.nodeName === 'BR' ? text.slice(0, -1) : text;
+  // A final line break is invisible: browsers add it only to give the last line its height
+  return text.replace(/\n$/, '');
 }
