@@ -11,10 +11,18 @@
  */
 
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { ParsedDocument, ZPlane, ClippedTextDirective } from '../utils/markdownParser';
+import {
+  ParsedDocument,
+  ProseSource,
+  ZPlane,
+  ClippedTextDirective,
+  joinProseSource,
+  splitProseSource,
+} from '../utils/markdownParser';
 import { SolarPalette } from '../utils/solarMath';
 import { ColumnMode, BaselineGrid, TypographySettings } from './MoteBar';
 import { RippleSource, calculateRippleImpact } from '../utils/rippleMath';
+import { EditableParagraph } from './EditableParagraph';
 import { getWordAtOffset, getSentenceAtOffset, getParagraphAtOffset } from '../utils/textSelection';
 
 interface SpatialCanvasProps {
@@ -69,13 +77,17 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
   const pointerStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const tapHistoryRef = useRef<{ count: number; lastTime: number }>({ count: 0, lastTime: 0 });
 
-  // Split raw text lines for rigid-body water displacement calculation
-  const proseParagraphs = useMemo(() => {
-    return parsedDoc.proseMarkdown
-      .split('\n\n')
-      .map((p) => p.trim())
-      .filter((p) => p.length > 0);
-  }, [parsedDoc.proseMarkdown]);
+  const parsedSource = useMemo(
+    () => splitProseSource(rawText, parsedDoc.proseLineNumbers),
+    [rawText, parsedDoc.proseLineNumbers]
+  );
+
+  // While the user edits, keep the paragraph split they started with. Otherwise a blank line, an
+  // emptied paragraph or a half-typed directive would move other text under the caret.
+  // It lapses as soon as rawText changes from anywhere else.
+  const [liveEdit, setLiveEdit] = useState<{ source: ProseSource; rawText: string } | null>(null);
+  const proseSource = liveEdit && liveEdit.rawText === rawText ? liveEdit.source : parsedSource;
+  const proseParagraphs = proseSource.paragraphs;
 
   // Baseline grid line-height in pixels
   const baselinePx = baselineGrid === '8pt' ? 16 : baselineGrid === '12pt' ? 24 : baselineGrid === '16pt' ? 32 : 0;
@@ -254,28 +266,20 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
 
   // Handle direct in-place editing of paragraphs in formatted view
   const handleParagraphInput = (pIdx: number, newParaText: string) => {
-    const updatedParagraphs = [...proseParagraphs];
-    updatedParagraphs[pIdx] = newParaText;
+    const source = {
+      gaps: proseSource.gaps,
+      paragraphs: proseParagraphs.map((text, i) => (i === pIdx ? newParaText : text)),
+    };
+    const updatedRawText = joinProseSource(source);
+    setLiveEdit({ source, rawText: updatedRawText });
+    onChangeRawText(updatedRawText);
+  };
 
-    // Reconstruct raw document while preserving directives (/scrim, /blend, ![...], /clip)
-    const lines = rawText.split('\n');
-    const directives: string[] = [];
-    for (const l of lines) {
-      const trimmed = l.trim();
-      if (
-        trimmed.startsWith('# ') ||
-        trimmed.startsWith('/scrim') ||
-        trimmed.startsWith('/blend') ||
-        trimmed.startsWith('/clip') ||
-        trimmed.startsWith('/punch') ||
-        trimmed.startsWith('![')
-      ) {
-        directives.push(l);
-      }
-    }
-
-    const reconstructed = `${directives.join('\n')}\n\n${updatedParagraphs.join('\n\n')}`;
-    onChangeRawText(reconstructed);
+  const handleProseBlur = (e: React.FocusEvent<HTMLDivElement>) => {
+    // Keep the split when focus moves to another paragraph, or when only the window lost focus
+    const prose = e.currentTarget;
+    if (prose.contains(e.relatedTarget) || prose.contains(document.activeElement)) return;
+    setLiveEdit(null);
   };
 
   const handleParagraphKeyDown = (e: React.KeyboardEvent<HTMLParagraphElement>) => {
@@ -583,6 +587,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
           /* InDesign Column Layout: 1-col, 2-col, or Golden Ratio 62/38 with surface tension drift,
              direct contentEditable, and hold/double-tap/triple-tap selection */
           <div
+            onBlur={handleProseBlur}
             className={`w-full transition-all duration-300 ${
               columnMode === '1-col'
                 ? 'max-w-2xl mx-auto'
@@ -598,44 +603,33 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
                 const estY = 200 + pIdx * 90;
                 const impact = calculateRippleImpact(estX, estY, ripples, performance.now(), isTyping);
 
-                const isFirstPara = pIdx === 0 && typography.dropCap;
-                const dropCapChar = isFirstPara && para.length > 0 ? para[0] : null;
-                const restPara = dropCapChar ? para.slice(1) : para;
+                const hasDropCap = pIdx === 0 && typography.dropCap;
 
                 return (
-                  <p
+                  <EditableParagraph
                     key={pIdx}
-                    contentEditable={true}
-                    suppressContentEditableWarning={true}
+                    text={para}
                     onPointerDown={(e) => handleParagraphPointerDown(pIdx, e)}
                     onPointerMove={handleParagraphPointerMove}
                     onPointerUp={handleParagraphPointerUp}
                     onPointerCancel={handleParagraphPointerUp}
                     onClick={(e) => handleParagraphClick(pIdx, e)}
-                    onInput={(e) => handleParagraphInput(pIdx, e.currentTarget.innerText)}
+                    onTextChange={(text) => handleParagraphInput(pIdx, text)}
                     onKeyDown={handleParagraphKeyDown}
                     className={`transition-transform duration-100 ease-out text-justify outline-none focus:outline-none cursor-text select-text ${
                       foggedInkMode && pIdx < proseParagraphs.length - 1 ? 'opacity-20' : 'opacity-100'
+                    } ${
+                      hasDropCap
+                        ? 'first-letter:float-left first-letter:font-serif first-letter:text-5xl first-letter:leading-none first-letter:pr-3 first-letter:pt-1 first-letter:font-normal first-letter:text-(--drop-cap-color)'
+                        : ''
                     }`}
                     style={{
+                      ['--drop-cap-color' as string]: palette.mode === 'night' ? '#A2B1C6' : '#996C42',
                       transform: `translate3d(${impact.dx}px, ${impact.dy}px, 0)`,
                       letterSpacing: `${typography.tracking + impact.trackingBoost}em`,
                       fontSize: `${typography.fontSize || 19}px`,
                     }}
-                  >
-                    {isFirstPara && dropCapChar && (
-                      <span
-                        contentEditable={false}
-                        className="float-left font-serif text-5xl leading-none pr-3 pt-1 font-normal select-none"
-                        style={{
-                          color: palette.mode === 'night' ? '#A2B1C6' : '#996C42',
-                        }}
-                      >
-                        {dropCapChar}
-                      </span>
-                    )}
-                    {restPara}
-                  </p>
+                  />
                 );
               })}
             </div>
@@ -650,16 +644,15 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
                   const impact = calculateRippleImpact(estX, estY, ripples, performance.now(), isTyping);
 
                   return (
-                    <p
+                    <EditableParagraph
                       key={actualIdx}
-                      contentEditable={true}
-                      suppressContentEditableWarning={true}
+                      text={para}
                       onPointerDown={(e) => handleParagraphPointerDown(actualIdx, e)}
                       onPointerMove={handleParagraphPointerMove}
                       onPointerUp={handleParagraphPointerUp}
                       onPointerCancel={handleParagraphPointerUp}
                       onClick={(e) => handleParagraphClick(actualIdx, e)}
-                      onInput={(e) => handleParagraphInput(actualIdx, e.currentTarget.innerText)}
+                      onTextChange={(text) => handleParagraphInput(actualIdx, text)}
                       onKeyDown={handleParagraphKeyDown}
                       className="transition-transform duration-100 ease-out text-justify outline-none focus:outline-none cursor-text select-text"
                       style={{
@@ -667,9 +660,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
                         letterSpacing: `${typography.tracking + impact.trackingBoost}em`,
                         fontSize: `${typography.fontSize || 19}px`,
                       }}
-                    >
-                      {para}
-                    </p>
+                    />
                   );
                 })}
               </div>
