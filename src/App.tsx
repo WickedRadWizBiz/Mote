@@ -10,7 +10,7 @@ import { MoteBar, ColumnMode, BaselineGrid, TypographySettings } from './compone
 import { SpatialCanvas } from './components/SpatialCanvas';
 import { WaterRippleCanvas, FloatingBuoy, DissolvingThought } from './components/WaterRippleCanvas';
 import { MeditationOverlay, MeditationMode } from './components/MeditationOverlay';
-import { parseMoteMarkdown, ZPlane } from './utils/markdownParser';
+import { parseMoteMarkdown, getDocumentTitle, ZPlane } from './utils/markdownParser';
 import {
   AtmosphericMode,
   calculateSolarAngle,
@@ -20,6 +20,15 @@ import {
 import { RippleSource, pruneExpiredRipples } from './utils/rippleMath';
 import { SAMPLE_DOCUMENTS, DocumentData } from './data/sampleDocuments';
 import { dsp } from './audio/dspEngine';
+
+function createBlankDoc(): DocumentData {
+  return {
+    id: `doc-${Date.now()}`,
+    title: 'Untitled Solitude',
+    content: `# Untitled Solitude\n/scrim radial\n/clip HORIZON\n\nBegin your thought here...`,
+    updatedAt: Date.now(),
+  };
+}
 
 export default function App() {
   // Query param check for ?autostart=1 or #autostart
@@ -52,7 +61,13 @@ export default function App() {
   const [documents, setDocuments] = useState<DocumentData[]>(() => {
     try {
       const saved = localStorage.getItem('mote_documents');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          // Titles are derived from content, which also repairs stale saved ones
+          return parsed.map((doc: DocumentData) => ({ ...doc, title: getDocumentTitle(doc.content) }));
+        }
+      }
     } catch {
       // Fallback
     }
@@ -67,16 +82,13 @@ export default function App() {
 
   const [rawText, setRawText] = useState<string>(currentDoc.content);
 
-  // Sync rawText when current document changes
-  useEffect(() => {
-    setRawText(currentDoc.content);
-  }, [currentDoc.id]);
-
   // Autosave to localStorage
   useEffect(() => {
     try {
       const updatedDocs = documents.map((doc) =>
-        doc.id === currentDoc.id ? { ...doc, content: rawText, updatedAt: Date.now() } : doc
+        doc.id === currentDoc.id
+          ? { ...doc, title: getDocumentTitle(rawText), content: rawText, updatedAt: Date.now() }
+          : doc
       );
       setDocuments(updatedDocs);
       localStorage.setItem('mote_documents', JSON.stringify(updatedDocs));
@@ -173,20 +185,39 @@ export default function App() {
   }, []);
 
   // 7. Document Actions
+  // Id and text change together, so one document's text is never saved into another
+  const openDoc = (doc: DocumentData) => {
+    setCurrentDocId(doc.id);
+    setRawText(doc.content);
+  };
+
   const handleSelectDoc = (id: string) => {
-    setCurrentDocId(id);
+    const doc = documents.find((d) => d.id === id);
+    if (doc) openDoc(doc);
   };
 
   const handleNewDoc = () => {
-    const newDoc: DocumentData = {
-      id: `doc-${Date.now()}`,
-      title: 'Untilted Solitude',
-      content: `# Untitled Solitude\n/scrim radial\n/clip HORIZON\n\nBegin your thought here...`,
-      updatedAt: Date.now(),
-    };
+    const newDoc = createBlankDoc();
     setDocuments((prev) => [newDoc, ...prev]);
-    setCurrentDocId(newDoc.id);
-    setRawText(newDoc.content);
+    openDoc(newDoc);
+  };
+
+  const handleDeleteDoc = (id: string) => {
+    const index = documents.findIndex((d) => d.id === id);
+    if (index === -1) return;
+
+    const remaining = documents.filter((d) => d.id !== id);
+    if (remaining.length === 0) remaining.push(createBlankDoc());
+
+    setDocuments(remaining);
+    if (id === currentDoc.id) openDoc(remaining[Math.min(index, remaining.length - 1)]);
+
+    // Autosave only fires when the open text or document changes
+    try {
+      localStorage.setItem('mote_documents', JSON.stringify(remaining));
+    } catch {
+      // Fallback
+    }
   };
 
   const handleExport = (format: 'markdown' | 'txt' | 'print') => {
@@ -274,9 +305,10 @@ export default function App() {
         isMuted={isMuted}
         onToggleMute={handleToggleMute}
         documents={documents}
-        currentDocId={currentDocId}
+        currentDocId={currentDoc.id}
         onSelectDoc={handleSelectDoc}
         onNewDoc={handleNewDoc}
+        onDeleteDoc={handleDeleteDoc}
         isMobileFrame={isMobileFrame}
         onToggleMobileFrame={() => setIsMobileFrame(!isMobileFrame)}
         onExport={handleExport}

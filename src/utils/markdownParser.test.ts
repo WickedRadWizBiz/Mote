@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { joinProseSource, parseImageDirective, parseMoteMarkdown, splitProseSource } from './markdownParser';
+import {
+  getDocumentTitle,
+  joinProseSource,
+  parseImageDirective,
+  parseMoteMarkdown,
+  splitProseSource,
+} from './markdownParser';
 
 test('parseImageDirective recognizes backdrop shorthand Z -1', () => {
   const line = '![hero landscape :: under, bleed, dim:40, blur:8, blend:diff](https://images.unsplash.com/photo-1)';
@@ -48,6 +54,22 @@ The morning sun creeps over the basalt ledge.
   assert.equal(parsed.clippedSections[0].mode, 'clip');
 });
 
+test('getDocumentTitle follows the first # heading and strips bold markers', () => {
+  assert.equal(getDocumentTitle('/scrim top\n# A **Bold** __Title__\n# Second'), 'A Bold Title');
+  assert.equal(getDocumentTitle('# snake__case__name'), 'snake__case__name');
+});
+
+test('a heading that equals the default title still counts as the title', () => {
+  const raw = '# Untitled Mote\n\nBody\n\n# Second';
+  assert.equal(getDocumentTitle(raw), 'Untitled Mote');
+  assert.equal(parseMoteMarkdown(raw).proseMarkdown, '\nBody\n\n# Second');
+});
+
+test('getDocumentTitle falls back without a # heading', () => {
+  assert.equal(getDocumentTitle('## Only a subheading\ntext'), 'Untitled Mote');
+  assert.equal(getDocumentTitle(''), 'Untitled Mote');
+});
+
 const split = (raw: string) => splitProseSource(raw, parseMoteMarkdown(raw).proseLineNumbers);
 
 test('splitProseSource finds the paragraphs and rejoins to the exact source', () => {
@@ -76,4 +98,11 @@ test('a directive inside a paragraph is kept and moved before it', () => {
   const source = split('One\n/blend diff\ntwo.\n\nTail.');
   assert.deepEqual(source.paragraphs, ['One\ntwo.', 'Tail.']);
   assert.equal(joinProseSource(source), '/blend diff\nOne\ntwo.\n\nTail.');
+});
+
+test('a heading is its own block even when it touches other lines', () => {
+  const raw = '# T\nIntro\n## Sub\nBody\nmore\n### Next\n#### Last';
+  const source = split(raw);
+  assert.deepEqual(source.paragraphs, ['Intro', '## Sub', 'Body\nmore', '### Next', '#### Last']);
+  assert.equal(joinProseSource(source), raw);
 });
