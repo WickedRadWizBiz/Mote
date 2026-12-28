@@ -2,14 +2,11 @@ import { getHeadingLevel, parseInline } from './inlineMarkdown';
 
 /**
  * The only two places that move paragraph text between Markdown source and the page.
- * They must stay inverses: readParagraphText(el) after writeParagraphText(el, text) returns text.
- *
- * Headings and bold are styled, but their Markdown marks stay in the page as .md-mark elements,
- * which index.css hides unless the paragraph is being edited. So the page always holds the exact source.
+ * They must stay inverses: reading an element back returns the text that was written to it.
  */
 
-export function writeParagraphText(el: HTMLElement, text: string): void {
-  el.replaceChildren();
+export function writeParagraphText(target: HTMLElement, text: string): void {
+  const el = document.createElement('p');
   let body = '';
 
   const flushBody = () => {
@@ -35,6 +32,9 @@ export function writeParagraphText(el: HTMLElement, text: string): void {
     el.append(heading);
   }
   flushBody();
+
+  // Replacing content makes the browser forget how to undo typing in it, so only do it for a change
+  if (target.innerHTML !== el.innerHTML) target.replaceChildren(...el.childNodes);
 }
 
 function appendInline(parent: HTMLElement, text: string): void {
@@ -67,8 +67,6 @@ export function readParagraphText(el: HTMLElement): string {
   };
   walk(el);
 
-  // Browsers keep a trailing <br> only to give the last (or an empty) line its height
-  let last: Node | null = el.lastChild;
-  while (last?.lastChild) last = last.lastChild;
-  return last?.nodeName === 'BR' ? text.slice(0, -1) : text;
+  // A final line break is invisible: browsers add it only to give the last line its height
+  return text.replace(/\n$/, '');
 }

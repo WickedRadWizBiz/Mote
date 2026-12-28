@@ -7,6 +7,31 @@ interface EditableParagraphProps
   onTextChange: (text: string) => void;
 }
 
+let isPressed = false;
+if (typeof window !== 'undefined') {
+  const press = () => (isPressed = true);
+  const release = () => (isPressed = false);
+  for (const type of ['pointerdown', 'mousedown']) window.addEventListener(type, press, true);
+  for (const type of ['pointerup', 'pointercancel', 'mouseup']) window.addEventListener(type, release, true);
+}
+
+/**
+ * Runs the callback now, or once the current press and its click are over. Hiding the marks of one
+ * paragraph moves the ones below, which must not happen while the user is pressing on them.
+ */
+function afterPress(callback: () => void): void {
+  if (!isPressed) return callback();
+  const done = () => {
+    window.removeEventListener('pointerup', done, true);
+    window.removeEventListener('pointercancel', done, true);
+    window.removeEventListener('mouseup', done, true);
+    setTimeout(callback, 0);
+  };
+  window.addEventListener('pointerup', done, true);
+  window.addEventListener('pointercancel', done, true);
+  window.addEventListener('mouseup', done, true);
+}
+
 /**
  * The browser owns this element's content while the user types. React must not render the text as
  * children: replacing the text node on a keystroke sends the caret back to the start.
@@ -44,10 +69,11 @@ export const EditableParagraph: React.FC<EditableParagraphProps> = ({
       // rewritten under the caret. If only the window lost focus, the caret is still here.
       onBlur={(e) => {
         const el = e.currentTarget;
-        if (document.activeElement !== el) {
+        afterPress(() => {
+          if (document.activeElement === el) return;
           delete el.dataset.editing;
           writeParagraphText(el, readParagraphText(el));
-        }
+        });
         onBlur?.(e);
       }}
       onInput={(e) => onTextChange(readParagraphText(e.currentTarget))}

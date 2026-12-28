@@ -76,8 +76,13 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
 
   // Gesture tracking refs for Hold on word, double-tap sentence, triple-tap paragraph
   const holdTimerRef = useRef<number | null>(null);
-  const pointerStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
-  const tapHistoryRef = useRef<{ count: number; lastTime: number }>({ count: 0, lastTime: 0 });
+  const pointerStartRef = useRef<{ x: number; y: number; time: number; offset: number } | null>(null);
+  const tapHistoryRef = useRef<{ count: number; lastTime: number; el: HTMLElement | null; offset: number }>({
+    count: 0,
+    lastTime: 0,
+    el: null,
+    offset: 0,
+  });
 
   const parsedSource = useMemo(
     () => splitProseSource(rawText, parsedDoc.proseLineNumbers),
@@ -87,11 +92,21 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
   // While the user edits, keep the paragraph split they started with. Otherwise a blank line, an
   // emptied paragraph or a half-typed directive would move other text under the caret.
   // It lapses as soon as rawText changes from anywhere else.
-  const [liveEdit, setLiveEdit] = useState<{ source: ProseSource; rawText: string } | null>(null);
-  const proseSource = liveEdit && liveEdit.rawText === rawText ? liveEdit.source : parsedSource;
+  const [liveEditState, setLiveEdit] = useState<{
+    startedFrom: ProseSource;
+    source: ProseSource;
+    rawText: string;
+  } | null>(null);
+  const liveEdit = liveEditState?.rawText === rawText ? liveEditState : null;
+  const proseSource = liveEdit?.source ?? parsedSource;
   const proseParagraphs = proseSource.paragraphs;
   // The drop cap belongs to the first body paragraph, not to a heading above it
   const dropCapIdx = typography.dropCap ? proseParagraphs.findIndex((text) => !getHeadingLevel(text)) : -1;
+
+  // A new split gets new elements. The browser's undo history is tied to elements, so reusing one
+  // for different text would let Ctrl+Z write old text into another paragraph or document.
+  const startedFrom = liveEdit?.startedFrom ?? parsedSource;
+  const splitKey = useMemo(() => Math.random().toString(36).slice(2), [startedFrom]);
 
   // Baseline grid line-height in pixels
   const baselinePx = baselineGrid === '8pt' ? 16 : baselineGrid === '12pt' ? 24 : baselineGrid === '16pt' ? 32 : 0;
@@ -192,7 +207,9 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
     const clientY = e.clientY;
     const targetEl = e.currentTarget;
 
-    pointerStartRef.current = { x: clientX, y: clientY, time: performance.now() };
+    // Measure now: showing or hiding Markdown marks during the gesture moves text under the pointer
+    const offset = getCaretOffset(targetEl, clientX, clientY);
+    pointerStartRef.current = { x: clientX, y: clientY, time: performance.now(), offset };
 
     // Clear any existing hold timer
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
@@ -200,7 +217,6 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
     // Start 380ms hold timer for word selection
     holdTimerRef.current = window.setTimeout(() => {
       const text = readParagraphText(targetEl);
-      const offset = getCaretOffset(targetEl, clientX, clientY);
       const word = getWordAtOffset(text, offset);
 
       if (word.text) {
@@ -238,14 +254,15 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
     const text = readParagraphText(targetEl);
 
     let newCount = 1;
-    if (timeSinceLast < 400) {
+    let offset = pointerStartRef.current?.offset ?? getCaretOffset(targetEl, e.clientX, e.clientY);
+    if (timeSinceLast < 400 && tapHistoryRef.current.el === targetEl) {
       newCount = tapHistoryRef.current.count + 1;
+      offset = tapHistoryRef.current.offset; // Where the first tap landed
     }
-    tapHistoryRef.current = { count: newCount, lastTime: now };
+    tapHistoryRef.current = { count: newCount, lastTime: now, el: targetEl, offset };
 
     if (newCount === 2) {
       // Double tap -> Select sentence!
-      const offset = getCaretOffset(targetEl, e.clientX, e.clientY);
       const sentence = getSentenceAtOffset(text, offset);
 
       if (sentence.text) {
@@ -264,7 +281,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
         triggerHaptic(25);
         showBadge('Paragraph selected');
       }
-      tapHistoryRef.current = { count: 0, lastTime: 0 };
+      tapHistoryRef.current = { count: 0, lastTime: 0, el: null, offset: 0 };
     }
   };
 
@@ -275,7 +292,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
       paragraphs: proseParagraphs.map((text, i) => (i === pIdx ? newParaText : text)),
     };
     const updatedRawText = joinProseSource(source);
-    setLiveEdit({ source, rawText: updatedRawText });
+    setLiveEdit({ startedFrom, source, rawText: updatedRawText });
     onChangeRawText(updatedRawText);
   };
 
@@ -611,7 +628,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
 
                 return (
                   <EditableParagraph
-                    key={pIdx}
+                    key={`${splitKey}-${pIdx}`}
                     text={para}
                     onPointerDown={(e) => handleParagraphPointerDown(pIdx, e)}
                     onPointerMove={handleParagraphPointerMove}
@@ -649,7 +666,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = ({
 
                   return (
                     <EditableParagraph
-                      key={actualIdx}
+                      key={`${splitKey}-${actualIdx}`}
                       text={para}
                       onPointerDown={(e) => handleParagraphPointerDown(actualIdx, e)}
                       onPointerMove={handleParagraphPointerMove}
