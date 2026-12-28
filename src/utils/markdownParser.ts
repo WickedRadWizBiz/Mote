@@ -130,14 +130,14 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
 
   let activeScrim: ParsedDocument['activeScrim'] = 'none';
   let activeBlend: ParsedDocument['activeBlend'] = 'normal';
-  let title = DEFAULT_TITLE;
+  let title: string | null = null;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
 
     // Title detection
-    if (trimmed.startsWith('# ') && title === DEFAULT_TITLE) {
+    if (trimmed.startsWith('# ') && title === null) {
       title = trimmed.replace('# ', '').trim();
       continue;
     }
@@ -198,7 +198,7 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
   }
 
   return {
-    title,
+    title: title ?? DEFAULT_TITLE,
     proseMarkdown: cleanProseLines.join('\n'),
     proseLineNumbers,
     backdropAssets,

@@ -23,7 +23,7 @@ test('parseInline reads both bold markers', () => {
 });
 
 test('parseInline keeps unmatched or spaced markers literal', () => {
-  for (const text of ['a ** b', '**open', '** x **', '__ x __', 'snake__case__names', '****']) {
+  for (const text of ['a ** b', '**open', '** x **', '__ x __', 'snake__case__names', '****', 'a **b\n\nc** d']) {
     assert.deepEqual(parseInline(text), [plain(text)]);
   }
 });

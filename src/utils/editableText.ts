@@ -7,6 +7,8 @@ import { getHeadingLevel, parseInline } from './inlineMarkdown';
 
 export function writeParagraphText(target: HTMLElement, text: string): void {
   const el = document.createElement('p');
+  // A final line break needs a second one to be visible, and readParagraphText drops one
+  const source = text.endsWith('\n') ? `${text}\n` : text;
   let body = '';
 
   const flushBody = () => {
@@ -15,7 +17,7 @@ export function writeParagraphText(target: HTMLElement, text: string): void {
   };
 
   // Each line keeps its own line break
-  for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
+  for (const line of source.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
     const level = getHeadingLevel(line);
     if (!level) {
       body += line;

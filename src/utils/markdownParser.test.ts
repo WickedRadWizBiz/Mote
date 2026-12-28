@@ -59,6 +59,12 @@ test('getDocumentTitle follows the first # heading and strips bold markers', () 
   assert.equal(getDocumentTitle('# snake__case__name'), 'snake__case__name');
 });
 
+test('a heading that equals the default title still counts as the title', () => {
+  const raw = '# Untitled Mote\n\nBody\n\n# Second';
+  assert.equal(getDocumentTitle(raw), 'Untitled Mote');
+  assert.equal(parseMoteMarkdown(raw).proseMarkdown, '\nBody\n\n# Second');
+});
+
 test('getDocumentTitle falls back without a # heading', () => {
   assert.equal(getDocumentTitle('## Only a subheading\ntext'), 'Untitled Mote');
   assert.equal(getDocumentTitle(''), 'Untitled Mote');
