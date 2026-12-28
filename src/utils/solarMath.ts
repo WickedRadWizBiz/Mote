@@ -41,10 +41,11 @@ export function getDeviceCoordinates(
   timeZone: string | undefined = Intl.DateTimeFormat().resolvedOptions().timeZone,
   now: Date = new Date(),
 ): Coordinates {
-  const known = timeZone ? TIME_ZONE_COORDINATES[timeZone] : undefined;
+  const known = timeZone && Object.hasOwn(TIME_ZONE_COORDINATES, timeZone) ? TIME_ZONE_COORDINATES[timeZone] : undefined;
   if (known) return { latitude: known[0], longitude: known[1] };
 
   // Zones without a city (e.g. "UTC"): the standard UTC offset gives the longitude, 15 degrees per hour.
+  // It says nothing about latitude, so that stays a fixed northern guess.
   const year = now.getFullYear();
   const standardOffsetMinutes = Math.max(
     new Date(year, 0, 1).getTimezoneOffset(),

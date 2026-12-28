@@ -90,13 +90,16 @@ test('a June day in San Francisco is light at noon and not at 9 PM', () => {
 test('device location comes from its time zone', () => {
   assert.deepEqual(getDeviceCoordinates('America/New_York'), { latitude: 40.7, longitude: -74 });
   assert.deepEqual(getDeviceCoordinates('Australia/Sydney'), { latitude: -33.9, longitude: 151.2 });
-  // Browsers still report some older names
+  // Devices may still report older names
+  assert.deepEqual(getDeviceCoordinates('NZ'), getDeviceCoordinates('Pacific/Auckland'));
+  assert.deepEqual(getDeviceCoordinates('Australia/Victoria'), getDeviceCoordinates('Australia/Melbourne'));
   assert.deepEqual(getDeviceCoordinates('Asia/Calcutta'), getDeviceCoordinates('Asia/Kolkata'));
 
   // A zone with no city falls back to the UTC offset: 15 degrees of longitude per hour
   const now = new Date('2026-06-21T12:00:00Z');
   const standardOffset = Math.max(new Date(2026, 0, 1).getTimezoneOffset(), new Date(2026, 6, 1).getTimezoneOffset());
   assert.equal(getDeviceCoordinates('Etc/Unknown', now).longitude, -standardOffset / 4);
+  assert.deepEqual(getDeviceCoordinates('constructor', now), getDeviceCoordinates('Etc/Unknown', now));
 });
 
 test('sun position does not depend on the device clock setting', () => {
