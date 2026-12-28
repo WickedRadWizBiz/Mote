@@ -19,17 +19,27 @@ test('the mote stays on screen and only a few pixels wide while it drifts', () =
   }
 });
 
-test('the mote fades up from nothing, lights up in the beam and rests as a round, fully lit period', () => {
+test('the mote fades up as dust, then hands over to a crisp, still period', () => {
   for (const [w, h] of SCREENS) {
-    let brightest = 0;
-    for (let t = 1.2; t < OPENING.wordStart; t += 1 / 60) {
-      brightest = Math.max(brightest, openingFrame(t, w, h).dot.opacity);
-    }
-    assert.equal(openingFrame(0, w, h).dot.opacity, 0);
-    assert.ok(brightest > 0.85);
-    const { dot, beam } = openingFrame(OPENING.zoomStart, w, h);
-    assert.deepEqual([dot.opacity, dot.squash, dot.haze, beam.opacity], [1, 1, 0, 0]);
+    assert.equal(openingFrame(0, w, h).dust.opacity, 0);
+    const drifting = openingFrame(2.5, w, h);
+    assert.ok(drifting.dust.opacity > 0.4);
+    assert.equal(drifting.dot.opacity, 0);
+    const { dot, dust, beam } = openingFrame(OPENING.zoomStart, w, h);
+    assert.deepEqual([dot.opacity, dot.softness, dust.opacity, beam.opacity], [1, 0, 0, 0]);
   }
+});
+
+test('the mote moves at the pace of dust in still room air and lifts before it settles', () => {
+  const dt = 1 / 60;
+  let lift = 0;
+  for (let t = 0; t < OPENING.settled; t += dt) {
+    const a = openingFrame(t, 390, 844).dot;
+    const b = openingFrame(t + dt, 390, 844).dot;
+    assert.ok(Math.hypot(b.x - a.x, b.y - a.y) / dt < 30, `at ${t}`);
+    lift = Math.max(lift, a.y - b.y);
+  }
+  assert.ok(lift > 0);
 });
 
 test('the whole word fits on screen before the zoom', () => {

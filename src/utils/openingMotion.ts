@@ -60,13 +60,13 @@ export const OPENING_GLYPHS: (OpeningGlyph & { pathOrigin: Point })[] = OUTLINES
 
 /** Timeline in seconds */
 export const OPENING = {
-  settled: 4.2,
-  wordStart: 3.9,
+  settled: 4.8,
+  wordStart: 4.5,
   wordStagger: 0.16,
   letterFade: 0.7,
-  zoomStart: 5.7,
-  zoomEnd: 7.6,
-  end: 8.5,
+  zoomStart: 6.3,
+  zoomEnd: 8.2,
+  end: 9.1,
 };
 
 /** Calm version for people who ask their device to reduce motion */
@@ -85,16 +85,28 @@ export interface Beam {
   opacity: number;
 }
 
+/** The mote as dust: a soft, irregular fleck seen through a lens with little depth of field */
+export interface Dust {
+  opacity: number;
+  /** Lens blur in px; high while the mote is nearer or farther than the point of focus */
+  blur: number;
+  /** 0 to 1 while a flat side catches the light */
+  glint: number;
+  /** Lumps of the fleck around its center, in px, as it is turned right now */
+  lumps: { x: number; y: number; size: number; light: number }[];
+}
+
 export interface OpeningFrame {
+  /** Seconds since the start, for the slow swirl of light in the beam */
+  time: number;
   beam: Beam;
+  dust: Dust;
+  /** The mote as a period: a clean white disc */
   dot: Point & {
     radius: number;
     opacity: number;
-    /** Glow around the lit mote, gone once it is a period */
-    haze: number;
-    /** A tumbling fleck shows a narrower side as it turns; 1 is a round period */
-    squash: number;
-    rotation: number;
+    /** 1 while it gathers out of the dust as a faint blur, 0 once it is crisp */
+    softness: number;
   };
   letters: { x: number; y: number; scale: number; opacity: number }[];
   /** 0 while the dot is still a mote, 1 once it fills the screen */
@@ -118,12 +130,26 @@ function wordLayout(width: number, height: number) {
   };
 }
 
-/** Half-width of the beam, in radians */
-const BEAM_SPREAD = 0.17;
+/** Half-width of the beam in radians: a firm edge above, a soft one below */
+const BEAM_SPREAD = { above: 0.135, below: 0.19 };
 
 /** Brightness across the beam, from 1 in the middle to 0 in the dark on either side */
 export function beamIntensity(angleFromMiddle: number): number {
-  return Math.exp(-Math.pow(angleFromMiddle / BEAM_SPREAD, 2));
+  const spread = angleFromMiddle < 0 ? BEAM_SPREAD.above : BEAM_SPREAD.below;
+  return Math.exp(-Math.pow(angleFromMiddle / spread, 2));
+}
+
+/** Faint streaks where the air in the beam is thicker or thinner, drifting slowly */
+export function beamStreak(angleFromMiddle: number, time: number): number {
+  const a = angleFromMiddle;
+  // The whole shaft also breathes a little, as thicker and thinner air passes through it
+  return (
+    1 +
+    0.07 * Math.sin(time * 1.9 + 0.4) +
+    0.05 * Math.sin(time * 3.1 + a * 9) +
+    0.17 * Math.sin(a * 43 - time * 1.44 + 5.75) * (0.7 + 0.5 * Math.sin(a * 17 - time * 1.5 + 3.34)) +
+    0.08 * Math.sin(a * 97 - time * 2.8 + 4.78)
+  );
 }
 
 /** A shaft of light from the top left, aimed so the mote comes to rest in the middle of it */
@@ -132,21 +158,136 @@ function beamLayout(target: Point, width: number, height: number): Omit<Beam, 'o
   return {
     source,
     angle: Math.atan2(target.y - source.y, target.x - source.x),
-    reach: Math.hypot(target.x - source.x, target.y - source.y) * 1.9,
+    reach: Math.hypot(target.x - source.x, target.y - source.y) * 2.4,
   };
 }
 
-/** Falls from above, crossing the beam, on slow, fading eddies and comes to rest on `target` */
-function driftPosition(p: number, target: Point, width: number, height: number): Point {
-  const travel = 1 - Math.pow(1 - p, 1.8);
-  const eddy = Math.pow(1 - p, 1.25) * smooth(clamp01(p * 4));
-  const swayX = Math.min(width * 0.2, 170);
-  const swayY = Math.min(height * 0.085, 72);
+/** When the air around the mote starts to go still */
+const CALM_START = 3.1;
+
+/**
+ * Velocity of the mote in px/s: room air as overlapping eddies, from room-sized to tiny, plus a slight
+ * sink. The mote is never steered to its mark; the air carrying it dies away and it stops.
+ * The phases were picked by search for a path that sinks slowly through uneven wanders,
+ * lifts a little, and has no corners or loops.
+ */
+function airVelocity(t: number): Point {
+  const still = clamp01((t - CALM_START) / (OPENING.settled - CALM_START));
+  const calm = Math.pow(1 - still, 1.3) * (0.5 + 0.5 * smooth(clamp01(t / 0.6)));
+  // The smallest eddies die first; what is left is a faint waver as the mote comes to rest
+  const ripple = 1 - smooth(clamp01((t - 3) / 1.4));
+  const waver = smooth(clamp01((t - 3.2) / 0.6)) * Math.pow(1 - still, 0.7);
+  const wave = (rate: number, phase: number) => Math.sin(rate * t + phase);
   return {
-    x: lerp(width * 0.5, target.x, travel) + eddy * swayX * (0.35 * Math.sin(p * 23) - Math.sin(p * 9.5)),
-    y: lerp(height * 0.14, target.y, travel) + eddy * swayY * (Math.cos(p * 12) + 0.4 * Math.sin(p * 27)),
+    x:
+      calm * (9 * wave(0.97, 3.47) + 7 * wave(2.3, 3.05)) +
+      calm * ripple * (4 * wave(4.7, 2.29) + 3 * wave(8.3, 4.72) + 1.6 * wave(13.7, 5.57)) +
+      waver * 4 * wave(5.3, 0.34),
+    y:
+      calm * (3.5 + 9 * wave(1.19, 4.64) + 6 * wave(2.7, 3.39)) +
+      calm * ripple * (4 * wave(5.5, 3.97) + 3 * wave(9.7, 1.84) + 1.6 * wave(15.1, 3.79)) +
+      waver * 3.5 * wave(4.3, 1.47),
   };
 }
+
+const AIR_STEP = 1 / 120;
+
+/** Positions along the mote's path, by adding up its velocity in small steps */
+const AIR_PATH: Point[] = (() => {
+  const steps = Math.ceil(OPENING.settled / AIR_STEP) + 1;
+  const path = [{ x: 0, y: 0 }];
+  for (let i = 0; i < steps; i++) {
+    const v = airVelocity((i + 0.5) * AIR_STEP);
+    path.push({ x: path[i].x + v.x * AIR_STEP, y: path[i].y + v.y * AIR_STEP });
+  }
+  return path;
+})();
+
+/** Where the mote is at `t`, relative to where it comes to rest */
+function airOffset(t: number): Point {
+  const at = Math.min(t, OPENING.settled) / AIR_STEP;
+  const i = Math.floor(at);
+  const end = AIR_PATH[Math.round(OPENING.settled / AIR_STEP)];
+  return {
+    x: lerp(AIR_PATH[i].x, AIR_PATH[i + 1].x, at - i) - end.x,
+    y: lerp(AIR_PATH[i].y, AIR_PATH[i + 1].y, at - i) - end.y,
+  };
+}
+
+/** When the fleck starts to round into the period */
+const GATHER_START = 3.85;
+
+/** When it starts to come into sharp focus */
+const CRISP_START = 4.15;
+
+/** A rigid scrap of fibre, bent and thicker toward one end, as lumps close enough to join up */
+const FLECK = Array.from({ length: 10 }, (_, i) => {
+  const along = i / 9;
+  return {
+    x: -2.5 + 4.9 * along,
+    y: 1.5 * Math.sin(along * 2.6 + 0.2) - 0.95 + (i === 6 ? 0.5 : 0),
+    z: 0.9 * Math.cos(along * 4) + (i === 7 ? -0.5 : 0),
+    light: 1.15 - 0.6 * along,
+    size: 0.42 + 0.6 * Math.exp(-Math.pow((along - 0.66) / 0.26, 2)),
+  };
+});
+
+/** Moments when a flat side of the fleck catches the light: when, for how long, how strongly */
+const GLINTS = [
+  { at: 1.17, width: 0.05, strength: 0.28 },
+  { at: 1.93, width: 0.09, strength: 1 },
+  { at: 2.24, width: 0.025, strength: 0.4 },
+  { at: 3.31, width: 0.07, strength: 0.35 },
+  { at: 4.12, width: 0.16, strength: 0.75 },
+];
+
+function glintAt(t: number): number {
+  // Quick to flash, slower to fade
+  return GLINTS.reduce((sum, g) => {
+    const from = (t - g.at) / g.width;
+    return sum + g.strength * (from < 0 ? Math.exp(-from * from * 5) : Math.exp(-from * 1.3));
+  }, 0);
+}
+
+/** Small, uneven changes in brightness as the fleck turns, around 1 */
+function shimmer(t: number): number {
+  return 1 + 0.08 * Math.sin(8.3 * t + 1) + 0.06 * Math.sin(13.1 * t + 2.4) + 0.05 * Math.sin(4.7 * t);
+}
+
+const spinAt = (t: number) =>
+  0.75 * t + 0.45 * Math.sin(1.7 * t + 0.5) + 0.12 * Math.sin(4.1 * t) + 1.35 * smooth(clamp01((t - 1.95) / 0.45));
+
+/** The fleck as it is turned at `t`: a rigid body rocking and turning, so its outline only foreshortens */
+function tumble(t: number) {
+  const spin = spinAt(t);
+  const rocking = 0.85 * Math.sin(1.35 * t + 2) + 0.2 * Math.sin(3.3 * t);
+  // It turns partly end-on as it comes to rest, so it already looks rounder
+  const yaw = lerp(rocking, 1.25, smooth(clamp01((t - 3.1) / 0.9)));
+  const pitch = 0.6 * t + 0.4 * Math.sin(1.1 * t);
+  return FLECK.map((l) => {
+    const y1 = l.y * Math.cos(pitch) - l.z * Math.sin(pitch);
+    const z1 = l.y * Math.sin(pitch) + l.z * Math.cos(pitch);
+    const x2 = l.x * Math.cos(yaw) + z1 * Math.sin(yaw);
+    return {
+      x: x2 * Math.cos(spin) - y1 * Math.sin(spin),
+      y: x2 * Math.sin(spin) + y1 * Math.cos(spin),
+      size: l.size,
+      light: l.light,
+    };
+  });
+}
+
+/**
+ * Where each lump goes as the fleck rounds into the period, as an angle on a small ring.
+ * Lumps keep their order around the fleck, so none crosses the middle on the way.
+ */
+const GATHER_ANGLES: number[] = (() => {
+  const angles = tumble(GATHER_START).map((l) => Math.atan2(l.y, l.x));
+  const order = angles.map((_, i) => i).sort((a, b) => angles[a] - angles[b]);
+  const slot = (Math.PI * 2) / order.length;
+  const turn = order.reduce((sum, lump, place) => sum + angles[lump] - place * slot, 0) / order.length;
+  return angles.map((_, i) => order.indexOf(i) * slot + turn);
+})();
 
 export function openingFrame(
   t: number,
@@ -160,8 +301,10 @@ export function openingFrame(
   if (reducedMotion) {
     const opacity = clamp01(t / REDUCED.fadeIn);
     return {
+      time: t,
       beam: { ...beam, opacity: 0 },
-      dot: { ...home, radius, opacity, haze: 0, squash: 1, rotation: 0 },
+      dust: { opacity: 0, blur: 0, glint: 0, lumps: [] },
+      dot: { ...home, radius, opacity, softness: 0 },
       letters: OPENING_GLYPHS.map((g) => ({
         x: home.x + g.center.x * em,
         y: home.y + g.center.y * em,
@@ -174,13 +317,28 @@ export function openingFrame(
     };
   }
 
-  const p = clamp01(t / OPENING.settled);
-  const resting = smooth(p);
-  const drift = driftPosition(p, home, width, height);
-  // Dust shows only where light falls on it, and glints as it turns
-  const lit = beamIntensity(Math.atan2(drift.y - beam.source.y, drift.x - beam.source.x) - beam.angle);
-  const turn = Math.sin(t * 3.1 + 0.8 * Math.sin(t * 1.7));
-  const glint = 0.8 + 0.2 * turn;
+  const offset = airOffset(t);
+  const drift = { x: home.x + offset.x, y: home.y + offset.y };
+
+  // Dust is only as bright as the light falling on it, streaks and all
+  const off = Math.atan2(drift.y - beam.source.y, drift.x - beam.source.x) - beam.angle;
+  const lit = beamIntensity(off) * (1 + 1.4 * (beamStreak(off, t) - 1));
+  const glint = Math.min(1, glintAt(t));
+
+  // The fleck itself gathers into a round period: its lumps spread evenly, fill in and brighten
+  const gather = smooth(clamp01((t - GATHER_START) / 0.75));
+  const turned = spinAt(t) - spinAt(GATHER_START);
+  const crisp = smooth(clamp01((t - CRISP_START) / (OPENING.settled - CRISP_START)));
+  const lumps = tumble(t).map((l, i) => {
+    const ring = radius * 0.4;
+    const angle = GATHER_ANGLES[i] + turned;
+    return {
+      x: lerp(l.x, ring * Math.cos(angle), gather),
+      y: lerp(l.y, ring * Math.sin(angle), gather),
+      size: lerp(l.size, radius * 0.46, gather),
+      light: lerp(l.light, 0.6 + 0.4 * crisp, gather),
+    };
+  });
 
   // Zooming at an even rate means growing by a constant factor, hence the exponent
   const z = clamp01((t - OPENING.zoomStart) / (OPENING.zoomEnd - OPENING.zoomStart));
@@ -193,21 +351,23 @@ export function openingFrame(
   const y = lerp(drift.y, height / 2, pan);
 
   return {
+    time: t,
     beam: {
       ...beam,
       opacity:
         smooth(clamp01(t / 1.1)) *
         (1 - smooth(clamp01((t - OPENING.wordStart) / (OPENING.zoomStart - OPENING.wordStart)))),
     },
-    dot: {
-      x,
-      y,
-      radius: radius * zoom,
-      opacity: smooth(clamp01(t / 1.1)) * lerp((0.06 + 0.94 * lit) * glint, 1, Math.pow(resting, 4)),
-      haze: lit * (1 - Math.pow(resting, 4)),
-      squash: lerp(0.62 + 0.3 * turn, 1, Math.pow(resting, 4)),
-      rotation: (1 - resting) * 7,
+    dust: {
+      opacity:
+        smooth(clamp01(t / 1.1)) *
+        lerp(lerp(lit, 1, gather) * shimmer(t) * (0.56 + 0.44 * glint), 1, crisp) *
+        (1 - smooth(clamp01((t - OPENING.settled) / 0.25))),
+      blur: lerp(1.05 + 3.8 * Math.pow(1 - smooth(clamp01(t / 2)), 1.5) + 0.2 * Math.sin(1.7 * t + 1), 0.95, gather),
+      glint,
+      lumps,
     },
+    dot: { x, y, radius: radius * zoom, opacity: crisp, softness: 1 - crisp },
     letters: OPENING_GLYPHS.map((g, i) => ({
       x: x + g.center.x * em * gap,
       y: y + g.center.y * em * gap,
