@@ -67,13 +67,15 @@ It unites four traditionally separate paradigms into a single calm surface:
 | **Dynamic · Night** (`≤ -12°`) | `#0C0F14` | `180deg: #11151C → #0C0F14` | `#D8DCE3` | `#7A8494` | `rgba(42, 52, 70, 0.55)` | `0.06` | `220°` | `340` |
 
 ### 2.4 Solar Elevation Chronometry Math
-Local solar elevation angle $\alpha \in [-90^\circ, +90^\circ]$ is recomputed every `60s` using date, local time, and coordinates (default fallback: `37.77° N, -122.41° W`), with an interactive top-bar override slider (`-60°` Midnight to `+80°` Solar Noon):
+Local solar elevation angle $\alpha \in [-90^\circ, +90^\circ]$ is recomputed every `60s` from the absolute instant (UTC) and coordinates, with an interactive top-bar override slider (`-60°` Midnight to `+80°` Solar Noon). Coordinates are those of the device time zone's reference city, so no location permission is needed; a zone with no city uses `37.77° N` and `15°` of longitude per hour of standard UTC offset.
 
-$$\delta = 23.45^\circ \cdot \sin\!\left(\frac{360}{365} \cdot (\text{dayOfYear} - 81)\right)$$
+With $d$ = days since `2000-01-01 12:00 UTC` (US Naval Observatory low-precision solar coordinates):
 
-$$\text{solarTime} = (\text{localHour} + \frac{\text{longitude} \times 4}{60} + 24) \bmod 24$$
+$$g = 357.529^\circ + 0.98560028^\circ d \qquad \lambda = 280.459^\circ + 0.98564736^\circ d + 1.915^\circ \sin g + 0.020^\circ \sin 2g$$
 
-$$H = (\text{solarTime} - 12) \times 15^\circ$$
+$$\varepsilon = 23.439^\circ - 0.00000036^\circ d \qquad \delta = \arcsin(\sin\varepsilon \sin\lambda) \qquad RA = \operatorname{atan2}(\cos\varepsilon \sin\lambda, \cos\lambda)$$
+
+$$H = 15^\circ \cdot (18.697374558 + 24.06570982441908\, d) + \text{longitude} - RA$$
 
 $$\alpha = \arcsin\bigl(\sin\phi \sin\delta + \cos\phi \cos\delta \cos H\bigr)$$
 
@@ -407,9 +409,9 @@ Pure computational logic is decoupled from React components for deterministic un
 
 ## 13. Verification, Automated Test Suite & Known Hardening Items
 
-### Automated Unit Test Coverage (16/16 Passing)
+### Automated Unit Test Coverage (20/20 Passing)
 Run via `npx --yes tsx --test src/utils/*.test.ts src/audio/*.test.ts`:
-- **Solar Math (`3 tests`)**: Noon/midnight elevation bounds, phase threshold mapping, Daylight/Night/Dynamic pigment specs.
+- **Solar Math (`7 tests`)**: Published sunrise/sunset times for five cities, a June day in San Francisco, time zone to coordinates, independence from the device clock zone, noon/midnight elevation bounds, phase threshold mapping, Daylight/Night/Dynamic pigment specs.
 - **Ripple Physics (`4 tests`)**: Active typing suppression, radial outward swell displacement, inner-zone micro-tracking boost, expired ripple pruning.
 - **Markdown & Z-Axis Parser (`3 tests`)**: `Z -1` backdrop shorthand (`bleed`, `dim`, `blur`, `blend`), `Z +0.5` depth cutout & `Z +1` overlay parsing, slash command extraction (`/scrim`, `/blend`, `/clip`).
 - **Audio Scales & Keystrokes (`3 tests`)**: `A4 = 440Hz` / `C4 ≈ 262Hz` accuracy, Daylight/Night LPF & scale specs, vowel vs. consonant vs. punctuation acoustic classification.
