@@ -269,7 +269,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                         type="button"
                         onClick={() => setPendingDeleteId(doc.id)}
                         aria-label={`Delete ${title}`}
-                        className="shrink-0 px-2 py-1 rounded text-xs opacity-50 hover:opacity-100 hover:bg-red-600/15 transition-colors cursor-pointer"
+                        className="shrink-0 px-3 py-2 rounded text-xs opacity-60 hover:opacity-100 hover:bg-red-600/15 transition-colors cursor-pointer"
                       >
                         ×
                       </button>

@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseImageDirective, parseMoteMarkdown, getDocumentTitle } from './markdownParser';
+import {
+  getDocumentTitle,
+  joinProseSource,
+  parseImageDirective,
+  parseMoteMarkdown,
+  splitProseSource,
+} from './markdownParser';
 
 test('parseImageDirective recognizes backdrop shorthand Z -1', () => {
   const line = '![hero landscape :: under, bleed, dim:40, blur:8, blend:diff](https://images.unsplash.com/photo-1)';
@@ -56,4 +62,41 @@ test('getDocumentTitle follows the first # heading and strips bold markers', () 
 test('getDocumentTitle falls back without a # heading', () => {
   assert.equal(getDocumentTitle('## Only a subheading\ntext'), 'Untitled Mote');
   assert.equal(getDocumentTitle(''), 'Untitled Mote');
+});
+
+const split = (raw: string) => splitProseSource(raw, parseMoteMarkdown(raw).proseLineNumbers);
+
+test('splitProseSource finds the paragraphs and rejoins to the exact source', () => {
+  const cases: [string, string[]][] = [
+    ['# T\n/scrim top\n\n/clip X\n\nOne.\n\nTwo\nlines.', ['One.', 'Two\nlines.']],
+    ['# T\n\nOne.\n\n# Two\n\n![a](u)\n\n/clip X\n\nTail.\n', ['One.', '# Two', '![a](u)', 'Tail.']],
+    ['\n\n  One. \n\n\n \n\nTwo.\n\n', ['One.', 'Two.']],
+    ['# T', []],
+    ['', []],
+  ];
+  for (const [raw, paragraphs] of cases) {
+    const source = split(raw);
+    assert.deepEqual(source.paragraphs, paragraphs);
+    assert.equal(joinProseSource(source), raw);
+  }
+});
+
+test('editing one paragraph leaves later headings and directives where they were', () => {
+  const raw = '# T\n\nOne.\n\n# Second\n\n/clip MID\n\nTail.';
+  const source = split(raw);
+  source.paragraphs[0] = 'One more.';
+  assert.equal(joinProseSource(source), raw.replace('One.', 'One more.'));
+});
+
+test('a directive inside a paragraph is kept and moved before it', () => {
+  const source = split('One\n/blend diff\ntwo.\n\nTail.');
+  assert.deepEqual(source.paragraphs, ['One\ntwo.', 'Tail.']);
+  assert.equal(joinProseSource(source), '/blend diff\nOne\ntwo.\n\nTail.');
+});
+
+test('a heading is its own block even when it touches other lines', () => {
+  const raw = '# T\nIntro\n## Sub\nBody\nmore\n### Next\n#### Last';
+  const source = split(raw);
+  assert.deepEqual(source.paragraphs, ['Intro', '## Sub', 'Body\nmore', '### Next', '#### Last']);
+  assert.equal(joinProseSource(source), raw);
 });

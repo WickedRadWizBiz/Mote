@@ -1,86 +1,39 @@
 /**
- * Minimal block & inline Markdown model for Mote: headings, paragraphs and bold.
+ * Minimal Markdown formatting for Mote prose: headings and bold.
  * Pure string functions, no React.
  */
-
-export interface Block {
-  kind: 'paragraph' | 'heading';
-  level?: 1 | 2 | 3 | 4 | 5 | 6;
-  text: string;
-}
 
 export interface InlineSegment {
   text: string;
   bold: boolean;
+  marker: '' | '**' | '__'; // What surrounds the text in the source
 }
 
-const HEADING_LINE = /^\s*(#{1,6})[ \t]+(\S.*?)\s*$/;
+const HEADING_LINE = /^\s*(#{1,6})[ \t]+\S/;
 
 // `__` only counts at word boundaries, so snake__case__names stay literal
 const BOLD = /\*\*(?![\s*])([\s\S]*?[^\s*])\*\*|(?<![\p{L}\p{N}_])__(?![\s_])([\s\S]*?[^\s_])__(?![\p{L}\p{N}_])/gu;
 
 /**
- * Splits prose into blocks. Blank lines separate paragraphs; a heading line is its own block.
+ * Heading level (1-6) of the first line of the text, or 0 when it is not a heading.
  */
-export function splitBlocks(prose: string): Block[] {
-  const blocks: Block[] = [];
-  let paragraph: string[] = [];
-
-  const flush = () => {
-    if (paragraph.length) blocks.push({ kind: 'paragraph', text: paragraph.join('\n') });
-    paragraph = [];
-  };
-
-  for (const line of prose.split(/\r?\n/)) {
-    const heading = line.match(HEADING_LINE);
-    if (heading) {
-      flush();
-      blocks.push({ kind: 'heading', level: heading[1].length as Block['level'], text: heading[2] });
-    } else if (!line.trim()) {
-      flush();
-    } else {
-      paragraph.push(line);
-    }
-  }
-  flush();
-
-  return blocks;
+export function getHeadingLevel(text: string): number {
+  return text.match(HEADING_LINE)?.[1].length ?? 0;
 }
 
-export function blockToMarkdown(block: Block): string {
-  if (block.kind === 'heading') return `${'#'.repeat(block.level ?? 1)} ${block.text}`;
-  return block.text;
-}
-
+/**
+ * Splits text into plain and bold runs. marker + text + marker of every segment, joined, is the input.
+ */
 export function parseInline(text: string): InlineSegment[] {
   const segments: InlineSegment[] = [];
   let end = 0;
 
   for (const match of text.matchAll(BOLD)) {
-    if (match.index > end) segments.push({ text: text.slice(end, match.index), bold: false });
-    segments.push({ text: match[1] ?? match[2], bold: true });
+    if (match.index > end) segments.push({ text: text.slice(end, match.index), bold: false, marker: '' });
+    segments.push({ text: match[1] ?? match[2], bold: true, marker: match[1] !== undefined ? '**' : '__' });
     end = match.index + match[0].length;
   }
-  if (end < text.length) segments.push({ text: text.slice(end), bold: false });
+  if (end < text.length) segments.push({ text: text.slice(end), bold: false, marker: '' });
 
   return segments;
-}
-
-export function inlineToMarkdown(segments: InlineSegment[]): string {
-  const merged: InlineSegment[] = [];
-  for (const segment of segments) {
-    if (!segment.text) continue;
-    const last = merged[merged.length - 1];
-    if (last && last.bold === segment.bold) last.text += segment.text;
-    else merged.push({ ...segment });
-  }
-
-  return merged
-    .map(({ text, bold }) => {
-      const core = text.trim();
-      if (!bold || !core) return text;
-      const start = text.indexOf(core);
-      return `${text.slice(0, start)}**${core}**${text.slice(start + core.length)}`;
-    })
-    .join('');
 }

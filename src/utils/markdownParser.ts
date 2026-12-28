@@ -4,7 +4,7 @@
  * and InDesign column layout threading.
  */
 
-import { parseInline } from './inlineMarkdown';
+import { getHeadingLevel, parseInline } from './inlineMarkdown';
 
 export type ZPlane = -1 | 0 | 0.5 | 1;
 
@@ -34,6 +34,7 @@ export interface ClippedTextDirective {
 export interface ParsedDocument {
   title: string;
   proseMarkdown: string;
+  proseLineNumbers: number[]; // Source line of each line in proseMarkdown
   backdropAssets: LayerAsset[]; // Z -1
   depthSplitAssets: LayerAsset[]; // Z +0.5
   overlayAssets: LayerAsset[]; // Z +1
@@ -125,6 +126,7 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
   const overlayAssets: LayerAsset[] = [];
   const clippedSections: ClippedTextDirective[] = [];
   const cleanProseLines: string[] = [];
+  const proseLineNumbers: number[] = [];
 
   let activeScrim: ParsedDocument['activeScrim'] = 'none';
   let activeBlend: ParsedDocument['activeBlend'] = 'normal';
@@ -192,11 +194,13 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
     }
 
     cleanProseLines.push(line);
+    proseLineNumbers.push(i);
   }
 
   return {
     title,
     proseMarkdown: cleanProseLines.join('\n'),
+    proseLineNumbers,
     backdropAssets,
     depthSplitAssets,
     overlayAssets,
@@ -204,4 +208,68 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
     activeScrim,
     activeBlend,
   };
+}
+
+/**
+ * A document split into its prose paragraphs and the untouched source around them
+ * (title, directives, blank lines). gaps has one more entry than paragraphs.
+ */
+export interface ProseSource {
+  gaps: string[];
+  paragraphs: string[];
+}
+
+/**
+ * Splits raw text so that one paragraph can be edited without disturbing the rest.
+ * A directive in the middle of a paragraph moves to just before that paragraph.
+ */
+export function splitProseSource(rawText: string, proseLineNumbers: number[]): ProseSource {
+  const lines = rawText.split('\n');
+  const isProse = new Set(proseLineNumbers);
+
+  // Group prose lines into paragraphs, separated by empty lines. A heading line stands alone.
+  const groups: number[][] = [];
+  let group: number[] = [];
+  for (const n of proseLineNumbers) {
+    const isHeading = getHeadingLevel(lines[n]) > 0;
+    if (lines[n] !== '' && !isHeading) {
+      group.push(n);
+      continue;
+    }
+    if (group.length > 0) groups.push(group);
+    group = [];
+    if (isHeading) groups.push([n]);
+  }
+  if (group.length > 0) groups.push(group);
+
+  const gaps: string[] = [];
+  const paragraphs: string[] = [];
+  let gap = '';
+  let nextLine = 0;
+
+  for (const numbers of groups) {
+    const block = numbers.map((n) => lines[n]).join('\n');
+    const text = block.trim();
+    if (!text) continue; // Whitespace-only lines stay in the gap
+
+    const first = numbers[0];
+    const last = numbers[numbers.length - 1];
+    for (let n = nextLine; n <= last; n++) {
+      if (n < first || !isProse.has(n)) gap += `${lines[n]}\n`;
+    }
+
+    const textStart = block.indexOf(text);
+    gaps.push(gap + block.slice(0, textStart));
+    paragraphs.push(text);
+
+    gap = block.slice(textStart + text.length) + (last < lines.length - 1 ? '\n' : '');
+    nextLine = last + 1;
+  }
+
+  gaps.push(gap + lines.slice(nextLine).join('\n'));
+  return { gaps, paragraphs };
+}
+
+export function joinProseSource({ gaps, paragraphs }: ProseSource): string {
+  return gaps[0] + paragraphs.map((text, i) => text + gaps[i + 1]).join('');
 }
