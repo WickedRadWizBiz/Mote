@@ -3,7 +3,7 @@
  * Ids live in memory only. Joining a note always returns its exact source.
  */
 
-import { AttrPatch, attrMap, patchAttrs } from './attrs';
+import { AttrPatch, patchAttrs } from './attrs';
 import {
   StyleName,
   isPageLine,
@@ -246,7 +246,7 @@ export function settleNote(note: Note, id: string): Note {
   return parseNote(joinNote({ ...next, blocks }), next);
 }
 
-/** Attributes of a page section, merged over nothing: section 0 is the whole note. */
-export function pageAttrs(pageLines: string[], section = 0): Map<string, string | true> {
-  return attrMap(pageLines[section]?.replace(/^\/page\s+/, '') ?? '');
+/** Attributes of a page section as written. Section 0 is the whole note. */
+export function pageAttrs(pageLines: string[], section = 0): string {
+  return pageLines[section]?.replace(/^\/page\s+/, '') ?? '';
 }

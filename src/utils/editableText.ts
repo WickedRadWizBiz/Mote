@@ -1,7 +1,6 @@
-import { attrMap } from './attrs';
+import { letterFill } from './fills';
 import { RichNode, parseNodes, splitPieces, writeWords } from './richText';
 import { readLook } from './styles';
-import { cssImage } from './usePhotos';
 
 /**
  * The only two places that move paragraph text between Markdown source and the page.
@@ -54,19 +53,20 @@ function appendNodes(parent: HTMLElement, nodes: RichNode[]): void {
 
 /** Colors and stored photos are custom properties on the page, so they follow the theme by themselves. */
 function styleWords(el: HTMLElement, attrs: string): void {
-  const map = attrMap(attrs);
-  const { size, weight, letters, color } = readLook(map);
+  const { size, weight, letters, words, color, fills } = readLook(attrs);
   if (size) {
     el.style.fontSize = `${size}px`;
     el.style.lineHeight = '1.2';
   }
   if (weight) el.style.fontWeight = String(weight);
   if (letters !== undefined) el.style.letterSpacing = `${letters}em`;
+  if (words !== undefined) el.style.wordSpacing = `${words}em`;
   if (color) el.style.color = `var(--swatch-${color})`;
-  const fill = map.get('fill');
-  if (typeof fill === 'string') {
+  // The paragraph around them may have filled letters
+  if (color && !fills?.length) el.style.setProperty('-webkit-text-fill-color', `var(--swatch-${color})`);
+  if (fills?.length) {
     el.className = 'mote-fill';
-    el.style.backgroundImage = cssImage(fill);
+    Object.assign(el.style, letterFill(fills));
   }
 }
 
@@ -88,6 +88,36 @@ export function readParagraphText(el: HTMLElement): string {
 
   // A final line break is invisible: browsers add it only to give the last line its height
   return read(el).replace(/\n$/, '');
+}
+
+/** The letters on the page, without Markdown marks. */
+function visibleText(el: HTMLElement): string {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let text = '';
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!isMark(node)) text += node.nodeValue;
+  return text;
+}
+
+/**
+ * Writes text into a paragraph without losing what is selected in it. Returns false when the letters
+ * themselves changed, so that there is no telling where the selection should be.
+ */
+export function rewriteParagraph(el: HTMLElement, text: string): boolean {
+  const selection = window.getSelection();
+  const range = selection?.rangeCount && el.contains(selection.anchorNode) && el.contains(selection.focusNode) ? selection.getRangeAt(0) : null;
+  const before = visibleText(el);
+  const place = range && {
+    start: toVisibleOffset(el, textOffset(el, range.startContainer, range.startOffset)),
+    end: toVisibleOffset(el, textOffset(el, range.endContainer, range.endOffset)),
+  };
+  writeParagraphText(el, text);
+  if (visibleText(el) !== before) return false;
+  const kept = place && visibleRange(el, place.start, place.end);
+  if (kept) {
+    selection!.removeAllRanges();
+    selection!.addRange(kept);
+  }
+  return true;
 }
 
 const isMark = (node: Node) => node.parentElement?.classList.contains('md-mark') ?? false;

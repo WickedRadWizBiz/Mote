@@ -8,9 +8,9 @@ import { AttrPatch, attrMap, isAttrList, parseAttrs, patchAttrs } from './attrs'
 export const STYLE_NAMES = ['headline', 'intro', 'body', 'quote', 'caption', 'byline'] as const;
 export type StyleName = (typeof STYLE_NAMES)[number];
 
-export const STYLE_KEYS = ['size', 'weight', 'lines', 'letters', 'align', 'color'] as const;
-const TEXT_KEYS: ReadonlySet<string> = new Set([...STYLE_NAMES, ...STYLE_KEYS, 'dropcap', 'fill']);
-const PAGE_KEYS: ReadonlySet<string> = new Set(['columns', 'guides', 'fixed', 'layout', 'text', 'numbers', 'running']);
+export const STYLE_KEYS = ['size', 'weight', 'lines', 'letters', 'words', 'align', 'color', 'fill'] as const;
+const TEXT_KEYS: ReadonlySet<string> = new Set([...STYLE_NAMES, ...STYLE_KEYS, 'dropcap']);
+const PAGE_KEYS: ReadonlySet<string> = new Set(['columns', 'guides', 'fixed', 'layout', 'text', 'numbers', 'running', 'fill']);
 const PLACE_KEYS = ['col', 'span', 'rows', 'page'];
 
 const isStyleName = (name: string): name is StyleName => (STYLE_NAMES as readonly string[]).includes(name);
@@ -49,13 +49,15 @@ export function isLayoutLine(line: string): boolean {
 export interface TextLook {
   style: StyleName | null; // null: no style named, so body, or today's look for a heading
   attrs: Map<string, string | true>;
+  raw: string; // The same attributes as written
 }
 
 /** Reads the /text line of a block, or '' when it has none. */
 export function parseTextLine(line: string): TextLook {
-  const attrs = attrMap(argument(line, 'text') ?? '');
+  const raw = argument(line, 'text') ?? '';
+  const attrs = attrMap(raw);
   const style = [...attrs.keys()].find(isStyleName) ?? null;
-  return { style, attrs };
+  return { style, attrs, raw };
 }
 
 /** Changes a /text line, with its line break. Returns '' when nothing is left to say. */

@@ -3,10 +3,10 @@
  * Pure string functions. Offsets passed to patchRange count visible text only, without any marks.
  */
 
-import { AttrPatch, attrMap, isAttrList, patchAttrs } from './attrs';
+import { AttrPatch, isAttrList, patchAttrs } from './attrs';
 import { getHeadingLevel, parseInline } from './inlineMarkdown';
 
-export const WORD_KEYS: ReadonlySet<string> = new Set(['size', 'weight', 'letters', 'color', 'fill']);
+export const WORD_KEYS: ReadonlySet<string> = new Set(['size', 'weight', 'letters', 'words', 'color', 'fill']);
 
 export interface RichRun {
   text: string;
@@ -308,7 +308,7 @@ export function patchRange(text: string, start: number, end: number, patch: Rang
 }
 
 /** What the range has in common, for showing the current choice. */
-export function rangeStyle(text: string, start: number, end: number): { bold: boolean; italic: boolean; attrs: Map<string, string | true> } {
+export function rangeStyle(text: string, start: number, end: number): { bold: boolean; italic: boolean; attrs: string } {
   let at = 0;
   const inside: RichRun[] = [];
   for (const piece of splitPieces(text)) {
@@ -320,6 +320,6 @@ export function rangeStyle(text: string, start: number, end: number): { bold: bo
   return {
     bold: inside.length > 0 && inside.every((run) => run.bold),
     italic: inside.length > 0 && inside.every((run) => run.italic),
-    attrs: attrMap(inside[0]?.attrs ?? ''),
+    attrs: inside[0]?.attrs ?? '',
   };
 }

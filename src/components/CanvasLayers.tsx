@@ -13,9 +13,12 @@ interface LayerProps {
   photos: Photos;
 }
 
+/** As tall as the screen, however long the note is. */
+const LAYER = 'absolute inset-x-0 top-0 h-screen pointer-events-none overflow-hidden';
+
 /** Z -1: full-bleed images, textures, ambient washes, scrims and blend modes. */
 export const BackdropLayer: React.FC<LayerProps> = ({ parsedDoc, palette, photos }) => (
-  <div className="absolute inset-0 pointer-events-none overflow-hidden" style={{ zIndex: 1, opacity: 0.85 }}>
+  <div className={LAYER} style={{ zIndex: 1, opacity: 0.85 }}>
     {/* Full-bleed background images */}
     {parsedDoc.backdropAssets.map((asset, i) => (
       <div
@@ -174,7 +177,7 @@ export const MaskedText: React.FC<MaskedTextProps> = ({ clip, backdropSrc, palet
 /** Z +1: the monogram, and stamps floating above the prose. */
 export const OverlayLayer: React.FC<LayerProps> = ({ parsedDoc, palette, photos }) => (
   <div
-    className="absolute inset-0 pointer-events-none overflow-hidden"
+    className={LAYER}
     style={{
       zIndex: 30,
       opacity: 0.65,

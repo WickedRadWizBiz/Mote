@@ -1,6 +1,7 @@
-/** A picture placed on the page: in the text, beside it, behind it or in front of it. */
+/** A picture or a shape placed on the page: in the text, beside it, behind it or in front of it. */
 
 import React, { useState } from 'react';
+import { boxFill } from '../utils/fills';
 import { COLUMNS, GAP, PictureLayout, ROW, pictureLayout } from '../utils/pageGrid';
 import { Picture } from '../utils/pictures';
 
@@ -12,7 +13,7 @@ interface PictureBlockProps {
   usedRows: number; // Rows already taken on this side by an earlier picture of the same paragraph
   pageSide: number; // Space from the text to the edge of the page, for pictures that bleed
   isSelected: boolean;
-  isCropping: boolean;
+  isInside: boolean; // Dragging moves the picture in its frame
   onChoose: (id: string) => void; // Another picture, when this one is missing
 }
 
@@ -54,15 +55,17 @@ function blockStyle(picture: Picture, layout: PictureLayout, usedRows: number): 
   };
 }
 
+const blendsWithPage = ({ layer, shape }: Picture) => layer === 'over' || shape !== null;
+
 function frameStyle(picture: Picture): React.CSSProperties {
   return {
     zIndex: picture.layer === 'under' ? -1 : picture.layer === 'over' ? 10 : undefined,
     borderRadius: picture.round === 'full' ? '50%' : picture.round || undefined,
     opacity: picture.dim ? (100 - picture.dim) / 100 : undefined,
-    // In front of the text the picture blends with it, otherwise with the paper
-    mixBlendMode: picture.layer === 'over' ? picture.blend : undefined,
-    isolation: picture.layer === 'over' ? undefined : 'isolate',
-    background: picture.blend !== 'normal' && picture.layer !== 'over' ? 'var(--page)' : undefined,
+    // Shapes and pictures in front of the text blend with it, other pictures with the paper
+    mixBlendMode: blendsWithPage(picture) ? picture.blend : undefined,
+    isolation: blendsWithPage(picture) ? undefined : 'isolate',
+    background: picture.blend !== 'normal' && !blendsWithPage(picture) ? 'var(--page)' : undefined,
   };
 }
 
@@ -75,9 +78,29 @@ function imageStyle(picture: Picture): React.CSSProperties {
     transform: picture.zoom > 1 ? `scale(${picture.zoom})` : undefined,
     transformOrigin: point,
     filter: picture.blur ? `blur(${picture.blur}px)` : undefined,
-    mixBlendMode: picture.layer === 'over' ? undefined : picture.blend,
+    mixBlendMode: blendsWithPage(picture) ? undefined : picture.blend,
   };
 }
+
+const Fills: React.FC<{ values: string[] }> = ({ values }) => (
+  <>
+    {values.map((value, i) => (
+      <span key={i} className="fill-layer" style={boxFill(value)} />
+    ))}
+  </>
+);
+
+/** A shape without any fill still shows its outline, or nobody could find it again. */
+const Shape: React.FC<{ picture: Picture }> = ({ picture: { shape, fills, line } }) => {
+  if (shape !== 'line') return fills.length > 0 ? <Fills values={fills} /> : line > 0 ? null : <span className="picture-line" style={{ borderWidth: 1.5 }} />;
+  return (
+    <span className="shape-line">
+      <span style={{ '--thickness': `${line}px` } as React.CSSProperties}>
+        <Fills values={fills.length > 0 ? fills : ['ink']} />
+      </span>
+    </span>
+  );
+};
 
 export const PictureBlock: React.FC<PictureBlockProps> = ({
   id,
@@ -87,11 +110,12 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
   usedRows,
   pageSide,
   isSelected,
-  isCropping,
+  isInside,
   onChoose,
 }) => {
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
-  const isMissing = src === null || (src !== undefined && src === brokenSrc);
+  const { shape } = picture;
+  const isMissing = !shape && (src === null || (src !== undefined && src === brokenSrc));
   const layout = pictureLayout(picture, hasTextBelow);
 
   return (
@@ -101,12 +125,14 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
           data-picture={id}
           role="button"
           aria-pressed={isSelected}
-          aria-label={`Picture: ${picture.alt || 'no description'}`}
+          aria-label={`${shape ? 'Shape' : 'Picture'}: ${picture.alt || 'no description'}`}
           tabIndex={0}
           className="picture-frame"
+          data-shape={shape ?? undefined}
           data-missing={isMissing || undefined}
           style={frameStyle(picture)}
         >
+          {shape && <Shape picture={picture} />}
           {isMissing ? (
             <span className="picture-missing">
               <span>{picture.alt ? `“${picture.alt}” is not on this device` : 'Picture not found'}</span>
@@ -115,19 +141,16 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
               </button>
             </span>
           ) : (
-            src && <img src={src} alt={picture.alt} draggable={false} style={imageStyle(picture)} onError={() => setBrokenSrc(src)} />
+            !shape && src && <img src={src} alt={picture.alt} draggable={false} style={imageStyle(picture)} onError={() => setBrokenSrc(src)} />
           )}
+          {!shape && !isMissing && <Fills values={picture.fills} />}
           {/* Drawn on top, so the line follows the corners and never moves the picture */}
-          {picture.line > 0 && <span className="picture-line" style={{ borderWidth: picture.line }} />}
+          {picture.line > 0 && shape !== 'line' && <span className="picture-line" style={{ borderWidth: picture.line }} />}
         </div>
         {isSelected && !isMissing && (
-          <div data-select={id} className="picture-select" data-cropping={isCropping || undefined}>
-            {!isCropping && (
-              <>
-                <span data-handle="left" className="picture-handle" />
-                <span data-handle="right" className="picture-handle" />
-              </>
-            )}
+          <div data-select={id} className="picture-select" data-inside={isInside || undefined}>
+            <span data-handle="left" className="picture-handle" />
+            <span data-handle="right" className="picture-handle" />
           </div>
         )}
       </div>

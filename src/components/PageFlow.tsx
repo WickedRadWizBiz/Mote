@@ -23,7 +23,7 @@ interface PageFlowProps {
   photos: Photos;
   pageSide: number;
   selectedId: string | null;
-  isCropping: boolean;
+  isInside: boolean;
   onTextChange: (id: string, text: string) => void;
   onDone: (id: string) => void;
   onChoosePicture: (id: string) => void;
@@ -84,7 +84,7 @@ export const PageFlow: React.FC<PageFlowProps> = (props) => {
           usedRows={rowsUsedBefore(blocks, index)}
           pageSide={columns === '1' ? props.pageSide : 0}
           isSelected={isSelected}
-          isCropping={isSelected && props.isCropping}
+          isInside={isSelected && props.isInside}
           onChoose={props.onChoosePicture}
         />
       );

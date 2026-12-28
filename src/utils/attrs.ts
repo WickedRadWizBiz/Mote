@@ -9,8 +9,11 @@ export interface Attr {
   raw: string;
 }
 
-/** A value sets the attribute, true writes the bare name, null removes it. */
-export type AttrPatch = Record<string, string | true | null>;
+/**
+ * A value sets the attribute, true writes the bare name, null removes it. A list writes the
+ * attribute once per value, in order.
+ */
+export type AttrPatch = Record<string, string | true | null | string[]>;
 
 const encodeValue = (value: string) => value.replace(/[\r\n]+/g, ' ').replace(/,/g, '%2C').replace(/\]/g, '%5D');
 const decodeValue = (value: string) => value.replace(/%2C/gi, ',').replace(/%5D/gi, ']');
@@ -31,6 +34,11 @@ export function attrMap(raw: string): Map<string, string | true> {
   return new Map(parseAttrs(raw).map(({ key, value }) => [key, value]));
 }
 
+/** Every value of an attribute that may be repeated, in order. */
+export function attrList(raw: string, key: string): string[] {
+  return parseAttrs(raw).flatMap((attr) => (attr.key === key && attr.value !== true ? [attr.value] : []));
+}
+
 export function writeAttr(key: string, value: string | true): string {
   return value === true ? key : `${key}:${encodeValue(value)}`;
 }
@@ -39,22 +47,23 @@ export function writeAttr(key: string, value: string | true): string {
 export function patchAttrs(raw: string, patch: AttrPatch): string {
   const lead = raw.match(/^\s*/)![0];
   const trail = raw.trim() ? raw.match(/\s*$/)![0] : '';
-  const pending = new Map(Object.entries(patch));
+  const pending = new Map(Object.entries(patch).map(([key, value]) => [key, value === null ? [] : Array.isArray(value) ? [...value] : [value]]));
+  const attrs = parseAttrs(raw);
   const parts: string[] = [];
 
-  for (const attr of parseAttrs(raw)) {
-    if (!(attr.key in patch)) {
-      parts.push(attr.raw);
-      continue;
-    }
-    const value = pending.get(attr.key);
-    pending.delete(attr.key);
-    if (value === undefined || value === null) continue; // Removed, or a repeat of one already written
+  attrs.forEach((attr, i) => {
+    const values = pending.get(attr.key);
+    if (!values) return parts.push(attr.raw);
+    const value = values.shift();
+    if (value === undefined) return; // Removed, or a repeat that is no longer there
     const [before, after] = [attr.raw.match(/^\s*/)![0], attr.raw.match(/\s*$/)![0]];
-    parts.push(before + writeAttr(attr.key, value) + after);
-  }
-  for (const [key, value] of pending) {
-    if (value !== null) parts.push(`${parts.length ? ' ' : ''}${writeAttr(key, value)}`);
+    parts.push(value === attr.value ? attr.raw : before + writeAttr(attr.key, value) + after);
+    // New repeats follow the last one, so the order of the list is the order in the note
+    if (attrs.slice(i + 1).some(({ key }) => key === attr.key)) return;
+    parts.push(...values.splice(0).map((extra) => ` ${writeAttr(attr.key, extra)}`));
+  });
+  for (const [key, values] of pending) {
+    for (const value of values) parts.push(`${parts.length ? ' ' : ''}${writeAttr(key, value)}`);
   }
 
   const joined = parts.join(',').trim();

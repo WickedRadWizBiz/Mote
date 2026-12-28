@@ -1,11 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PictureChoice, Scope, TextChoice, liveText, pageMenu, pickPage, pickPicture, pickText, pictureMenu, readPage, scopeLabel, textMenu,
+  Scope, TextChoice, dragSpacing, fillLabel, liveText, pickText, scopeLabel, setTextFills, shiftAlign, spacingFor, textFills, textMenu,
 } from './dialMenus';
 import { parseMoteMarkdown } from './markdownParser';
 import { NoteOp, applyOp, joinNote, parseNote } from './noteModel';
-import { readPicture } from './pictures';
 import { plainText } from './richText';
 import { resolveText, styleSheet } from './styles';
 
@@ -26,17 +25,19 @@ const picked = (raw: string, scope: Scope, path: string, start = 0, end?: number
   return after(raw, pickText(choose(raw, scope, start, end), item, option).ops);
 };
 
-test('no dial offers more than six choices', () => {
-  const picture: PictureChoice = { id: 'b1', picture: readPicture('![a](u)')!, height: 240, grid: { width: 342, gap: 12, row: 24 } };
-  for (const menu of [textMenu(choose('One two', 'word', 0, 3)), pictureMenu(picture), pageMenu(readPage(new Map()))]) {
+const filled = (raw: string, scope: Scope, values: string[], start = 0, end?: number) => after(raw, [setTextFills(choose(raw, scope, start, end), values)]);
+
+test('the text dial never offers more than six choices', () => {
+  for (const menu of [textMenu(choose('One two', 'word', 0, 3)), textMenu(choose('One two', 'paragraph')), textMenu(choose('One two', 'all'))]) {
     for (const items of [menu.items, ...menu.items.flatMap((item) => (item.options ? [item.options] : []))]) assert.ok(items.length <= 6);
   }
 });
 
 test('the same choice writes to the words, the paragraph or the style', () => {
-  assert.equal(picked('One two', 'word', 'color/rust', 0, 3), '[One :: color:rust] two');
-  assert.equal(picked('One two', 'paragraph', 'color/rust'), '/text color:rust\nOne two');
-  assert.equal(picked('One two', 'all', 'color/rust'), '/style body color:rust\nOne two');
+  assert.equal(filled('One two', 'word', ['rust'], 0, 3), '[One :: color:rust] two');
+  assert.equal(filled('One two', 'paragraph', ['rust']), '/text color:rust\nOne two');
+  assert.equal(filled('One two', 'all', ['rust']), '/style body color:rust\nOne two');
+  assert.equal(picked('One two', 'all', 'size/bigger'), '/style body size:20\nOne two');
   assert.equal(scopeLabel(choose('/text quote\nOne', 'all')), 'All Pull quote');
 });
 
@@ -46,7 +47,9 @@ test('alignment and line spacing belong to the paragraph', () => {
 });
 
 test('going back to what the style says leaves no trace', () => {
-  assert.equal(picked('/text color:rust\nOne', 'paragraph', 'color/ink'), 'One');
+  assert.equal(filled('/text color:rust\nOne', 'paragraph', ['ink']), 'One');
+  assert.equal(filled('/text fill:rust, fill:texture linen\nOne', 'paragraph', []), 'One');
+  assert.equal(filled('/style body fill:rust 50%\n/text size:20\nOne', 'paragraph', ['ink']), '/style body fill:rust 50%\n/text size:20, color:ink\nOne');
   assert.equal(picked('[One :: size:24] two', 'word', 'size/reset', 0, 3), 'One two');
   assert.equal(picked('/style body size:24\nOne', 'all', 'size/reset'), 'One');
 });
@@ -74,23 +77,42 @@ test('circling counts from the saved size, larger for headings', () => {
   assert.equal(liveText(choose('One', 'word', 0, 3), 'size', 900).value, '120');
 });
 
-test('picture choices write short attributes and take them away again', () => {
-  const pick = (attrs: string, path: string) => {
-    const line = `![a :: ${attrs}](u)`;
-    const choice = { id: 'b1', picture: readPicture(line)!, height: 336, grid: { width: 342, gap: 12, row: 24 } };
-    const [item, option] = path.split('/');
-    return after(line, pickPicture(choice, item, option).ops);
-  };
-  assert.equal(pick('col:1, span:6, rows:14', 'wrap/beside'), '![a :: col:4, span:3, rows:7, wrap:box](u)');
-  assert.equal(pick('col:1, span:3, rows:9', 'layer/under'), '![a :: col:1, span:3, rows:9, under](u)');
-  assert.equal(pick('col:1, span:3, rows:9, backdrop', 'layer/text'), '![a :: col:1, span:3, rows:9](u)');
-  assert.equal(pick('col:1, span:3, dim:80', 'look/fade'), '![a :: col:1, span:3](u)');
-  assert.equal(pick('col:1, span:3, blend:mult', 'look/blend'), '![a :: col:1, span:3, blend:screen](u)');
-  assert.equal(pick('col:1, span:3, rows:9', 'frame/circle'), '![a :: col:1, span:3, rows:6.88, round:full](u)');
-  assert.equal(pick('col:1, span:3', 'fit/bigger'), '![a :: col:1, span:3, zoom:1.15](u)');
+test('layers in the letters are read and written bottom first', () => {
+  const stack = ['rust', 'texture linen 40%', 'https://a.b/c,d.jpg 60%'];
+  const saved = '/text fill:rust, fill:texture linen 40%, fill:https://a.b/c%2Cd.jpg 60%\nOne two';
+  assert.equal(filled('One two', 'paragraph', stack), saved);
+  assert.deepEqual(textFills(choose(saved, 'paragraph')), stack);
+  assert.deepEqual(textFills(choose(saved, 'word', 0, 3)), stack);
+  assert.equal(filled('One two', 'word', ['ink', 'texture grain 60%'], 0, 3), '[One :: fill:ink, fill:texture grain 60%] two');
+  assert.deepEqual(textFills(choose('/text quote\nOne', 'paragraph')), ['bronze']);
+  assert.deepEqual([fillLabel(stack), fillLabel(['rust']), fillLabel(['sand to rose']), fillLabel([])], ['3 layers', 'Rust', 'Gradient', 'None']);
 });
 
-test('page choices write the /page line', () => {
-  assert.equal(after('# T\n\nOne', pickPage('columns', '62/38').ops), '# T\n/page columns:62/38\n\nOne');
-  assert.equal(after('# T\n/page columns:2, fixed\n\nOne', pickPage('columns', '1').ops), '# T\n/page fixed\n\nOne');
+test('the style in use offers all of its text', () => {
+  const labels = (scope: Scope) => textMenu(choose('/text quote\nOne', scope)).items[0].options!.map(({ label }) => label);
+  assert.ok(labels('word').includes('All Pull quote'));
+  assert.ok(!labels('all').includes('All Pull quote'));
+  assert.equal(pickText(choose('/text quote\nOne', 'word', 0, 3), 'style', 'quote').command, 'widen');
+  assert.equal(pickText(choose('/text quote\nOne', 'all'), 'style', 'quote').command, 'narrow');
+  assert.equal(pickText(choose('## One', 'paragraph'), 'style', 'body').command, undefined);
+});
+
+test('dragging sideways spaces the letters of a word and the words of anything longer', () => {
+  const [word, more] = [choose('One two', 'word', 0, 3), choose('One two', 'selection', 0, 7)];
+  assert.deepEqual([spacingFor(word, 'x'), spacingFor(more, 'x'), spacingFor(word, 'y'), spacingFor(more, 'y')], ['letters', 'words', null, 'lines']);
+  assert.equal(after('One two', dragSpacing(word, 'letters', 30).ops), '[One :: letters:0.07] two');
+  assert.equal(after('One two', dragSpacing(more, 'words', 25).ops), '[One two :: words:0.1]');
+  assert.equal(after('One two', dragSpacing(more, 'lines', -20).ops), '/text lines:1.55\nOne two');
+  assert.equal(after('[One :: letters:0.07] two', dragSpacing(choose('[One :: letters:0.07] two', 'word', 0, 3), 'letters', -30).ops), 'One two');
+  assert.equal(dragSpacing(word, 'letters', 5).label, 'Letters · 0.02');
+});
+
+test('two fingers move the alignment one place at a time', () => {
+  const shift = (raw: string, steps: number) => shiftAlign(choose(raw, 'paragraph'), steps).align;
+  const at = (align: string) => `/text align:${align}\nOne`;
+  assert.deepEqual([1, 2, 5].map((n) => shift(at('left'), n)), ['center', 'right', 'right']);
+  assert.deepEqual([-1, -2].map((n) => shift(at('right'), n)), ['center', 'left']);
+  assert.deepEqual([1, 2, -1, -2].map((n) => shift('One', n)), ['center', 'right', 'center', 'left']);
+  assert.deepEqual(shiftAlign(choose('One', 'paragraph'), 0).ops, []);
+  assert.equal(after('One', shiftAlign(choose('One', 'paragraph'), 2).ops), '/text align:right\nOne');
 });

@@ -1,94 +1,21 @@
 import { RefObject, useState } from 'react';
-import {
-  DialCommand,
-  DialMenu,
-  DialResult,
-  PageLook,
-  PictureChoice,
-  Scope,
-  TextChoice,
-  liveText,
-  pageMenu,
-  pickPage,
-  pickPicture,
-  pickText,
-  pictureMenu,
-  textMenu,
-} from '../utils/dialMenus';
-import { offsetAtPoint, readParagraphText, textOffset, toVisibleOffset, visibleRange, writeParagraphText } from '../utils/editableText';
-import { getHeadingLevel } from '../utils/inlineMarkdown';
-import { Note } from '../utils/noteModel';
-import { readPicture } from '../utils/pictures';
+import { DialCommand, DialMenu, DialResult, Scope, dragSpacing, liveText, pickText, spacingFor, textMenu } from '../utils/dialMenus';
+import { NoteOp } from '../utils/noteModel';
+import { PageLook, pageMenu, pickPage, pickPicture, pictureMenu } from '../utils/pictureMenus';
 import { plainText } from '../utils/richText';
-import { StyleSheet, resolveText } from '../utils/styles';
-import { TextRange, getSentenceAtOffset, getWordAtOffset } from '../utils/textSelection';
+import { StyleSheet } from '../utils/styles';
 import { NoteEditor } from '../utils/useNote';
-import { hasDropCap } from './PageFlow';
-import { gridAround } from './usePictureDrag';
-
-const WORD_SLOP = 6;
+import { PageTarget, TextTarget, pictureChoiceOf, textChoiceOf } from './pageTargets';
 
 interface Opened {
   x: number;
   y: number;
   isHeld: boolean;
   isFromKeyboard?: boolean;
+  before?: Pick<TextTarget, 'scope' | 'start' | 'end'>; // What was chosen before all text of a style
 }
 
-interface TextTarget {
-  kind: 'text';
-  id: string;
-  scope: Scope;
-  at: number; // The visible character that was pressed
-  start: number;
-  end: number;
-}
-
-export type DialTarget = Opened & (TextTarget | { kind: 'picture'; id: string } | { kind: 'page' });
-
-const covers = (r: DOMRect, x: number, y: number) =>
-  x >= r.left - WORD_SLOP && x <= r.right + WORD_SLOP && y >= r.top - WORD_SLOP && y <= r.bottom + WORD_SLOP;
-
-function textTarget(el: HTMLElement, at: number, scope: Scope, range: Pick<TextRange, 'start' | 'end'>): TextTarget {
-  return { kind: 'text', id: el.dataset.block!, scope, at, start: range.start, end: range.end };
-}
-
-/** The word under a point, if the point is really on it. */
-export function wordTarget(el: HTMLElement, x: number, y: number): TextTarget | null {
-  const offset = offsetAtPoint(el, x, y);
-  if (offset === null) return null;
-  const at = toVisibleOffset(el, offset);
-  const word = getWordAtOffset(plainText(readParagraphText(el)), at);
-  if (!word.text) return null;
-  const rects = visibleRange(el, word.start, word.end)?.getClientRects() ?? [];
-  return [...rects].some((r) => covers(r, x, y)) ? textTarget(el, at, 'word', word) : null;
-}
-
-/** The selected text, named by what it covers. */
-export function selectionTarget(el: HTMLElement, range: Range): TextTarget {
-  const [from, to] = [textOffset(el, range.startContainer, range.startOffset), textOffset(el, range.endContainer, range.endOffset)];
-  // Formatting that was just typed isn't drawn yet. Offsets counted with the marks stay the same.
-  writeParagraphText(el, readParagraphText(el));
-  const text = plainText(readParagraphText(el));
-  const [start, end] = [toVisibleOffset(el, from), Math.min(text.length, toVisibleOffset(el, to))];
-  const sentence = getSentenceAtOffset(text, start);
-  const scope = start === 0 && end >= text.trimEnd().length ? 'paragraph' : start === sentence.start && end === sentence.end ? 'sentence' : 'selection';
-  return textTarget(el, start, scope, { start, end });
-}
-
-/** Text to work on when there is no finger to say where: the selection, or the word at the caret. */
-export function focusedTarget(el: HTMLElement): { target: TextTarget; x: number; y: number } | null {
-  const selection = window.getSelection();
-  if (!selection?.rangeCount || !el.contains(selection.anchorNode)) return null;
-  const range = selection.getRangeAt(0);
-  const rect = range.getClientRects()[0] ?? el.getBoundingClientRect();
-  const place = { x: rect.left, y: rect.top + rect.height / 2 };
-  if (!selection.isCollapsed) return { target: selectionTarget(el, range), ...place };
-  const at = toVisibleOffset(el, textOffset(el, range.startContainer, range.startOffset));
-  return { target: textTarget(el, at, 'word', getWordAtOffset(plainText(readParagraphText(el)), at)), ...place };
-}
-
-const NEXT_SCOPE: Record<Scope, Scope> = { word: 'sentence', sentence: 'paragraph', selection: 'paragraph', paragraph: 'all', all: 'word' };
+export type DialTarget = Opened & PageTarget;
 
 interface PageDialOptions {
   editor: NoteEditor;
@@ -96,7 +23,7 @@ interface PageDialOptions {
   savedSheet: StyleSheet; // Without a change that is still being made
   page: PageLook;
   content: RefObject<HTMLElement | null>;
-  onCommand: (command: DialCommand, target: DialTarget, choice: TextChoice | null) => void;
+  onCommand: (command: DialCommand, target: DialTarget) => void;
 }
 
 export interface PageDial {
@@ -104,59 +31,59 @@ export interface PageDial {
   menu: DialMenu | null;
   open: (target: DialTarget) => void;
   close: () => void;
-  /** Makes a choice. A command opens something else, which gets the focus. */
-  pick: (item: string, option?: string) => 'stays' | 'done' | 'command';
+  /** 'stays' keeps the dial open, 'command' hands over to something else. */
+  pick: (item: string, option?: string) => 'done' | 'stays' | 'command';
   live: (item: string, steps: number) => string;
   liveEnd: (item: string, steps: number, isDone: boolean) => void;
-  widen: () => void;
+  spacing: (distance: number) => string;
+  spacingEnd: (distance: number, isDone: boolean) => void;
 }
 
-/** What the open dial is about, and what its choices do to the note. */
+/** Connects the dial to the note: what it is open for, what it offers and what a choice changes. */
 export function usePageDial({ editor, sheet, savedSheet, page, content, onCommand }: PageDialOptions): PageDial {
   const [target, setTarget] = useState<DialTarget | null>(null);
 
-  const textChoice = (note: Note, look: StyleSheet): TextChoice | null => {
-    const block = target?.kind === 'text' ? note.blocks.find((b) => b.id === target.id) : undefined;
-    if (!block || target?.kind !== 'text') return null;
-    const resolved = resolveText(look, block.attrsLine);
-    const { scope, start, end } = target;
-    return { block, look: resolved, sheet: look, scope, start, end, dropCap: hasDropCap(note.blocks, block, resolved) };
-  };
-
-  const pictureChoice = (note: Note): PictureChoice | null => {
-    const block = target?.kind === 'picture' ? note.blocks.find((b) => b.id === target.id) : undefined;
-    const picture = block && readPicture(block.text);
-    const frame = block && content.current?.querySelector<HTMLElement>(`[data-picture="${block.id}"]`);
-    if (!block || !picture || !frame) return null;
-    return { id: block.id, picture, height: frame.offsetHeight, grid: gridAround(content.current!, block.id) };
-  };
+  const savedText = () => (target?.kind === 'text' ? textChoiceOf(editor.note, savedSheet, target) : null);
 
   const menuNow = (): DialMenu | null => {
     if (target?.kind === 'page') return pageMenu(page);
     if (target?.kind === 'text') {
-      const choice = textChoice(editor.shown, sheet);
+      const choice = textChoiceOf(editor.shown, sheet, target);
       return choice && textMenu(choice);
     }
-    const choice = pictureChoice(editor.shown);
+    const choice = target && pictureChoiceOf(editor.shown, content.current, target.id);
     return choice && pictureMenu(choice);
   };
-  const menu = target && menuNow();
-
-  const close = () => setTarget(null);
+  const menu = menuNow();
 
   const resultOf = (item: string, option: string): DialResult => {
     if (target?.kind === 'page') return pickPage(item, option);
-    const text = textChoice(editor.note, savedSheet);
-    if (text) return pickText(text, item, option);
-    const picture = pictureChoice(editor.note);
-    return picture ? pickPicture(picture, item, option) : {};
+    if (target?.kind === 'picture') {
+      const choice = pictureChoiceOf(editor.note, content.current, target.id);
+      return choice ? pickPicture(choice, item, option) : {};
+    }
+    const choice = savedText();
+    return choice ? pickText(choice, item, option) : {};
+  };
+
+  /** All text of a style, or back to what was chosen before. */
+  const changeScope = (isAll: boolean) => {
+    const block = target?.kind === 'text' && editor.note.blocks.find((b) => b.id === target.id);
+    if (!block || target?.kind !== 'text') return;
+    const { scope, start, end } = target;
+    const all = { scope: 'all' as Scope, start: 0, end: plainText(block.text).length, before: { scope, start, end } };
+    setTarget({ ...target, ...(isAll ? all : target.before) });
   };
 
   const pick: PageDial['pick'] = (item, option = '') => {
     const { ops, command } = resultOf(item, option);
     if (ops) editor.apply(ops, `dial/${item}/${option}`);
+    if (command === 'widen' || command === 'narrow') {
+      changeScope(command === 'widen');
+      return 'stays';
+    }
     if (command && target) {
-      onCommand(command, target, textChoice(editor.note, savedSheet));
+      onCommand(command, target);
       return 'command';
     }
     const chosen = menu?.items.find(({ id }) => id === item)?.options?.find(({ id }) => id === option);
@@ -164,7 +91,7 @@ export function usePageDial({ editor, sheet, savedSheet, page, content, onComman
   };
 
   const live = (item: string, steps: number): string => {
-    const choice = textChoice(editor.note, savedSheet);
+    const choice = savedText();
     if (!choice) return '';
     const { value, ops } = liveText(choice, item, steps);
     editor.preview(ops);
@@ -172,26 +99,32 @@ export function usePageDial({ editor, sheet, savedSheet, page, content, onComman
   };
 
   const liveEnd = (item: string, steps: number, isDone: boolean) => {
-    const choice = textChoice(editor.note, savedSheet);
+    const choice = savedText();
     if (choice && isDone && steps !== 0) editor.apply(liveText(choice, item, steps).ops);
     else editor.preview(null);
   };
 
-  const widen = () => {
-    if (target?.kind !== 'text') return;
-    const block = editor.note.blocks.find((b) => b.id === target.id);
-    if (!block) return;
-    const text = plainText(block.text);
-    let scope = NEXT_SCOPE[target.scope];
-    // A heading without a style has no style to change everywhere
-    if (scope === 'all' && getHeadingLevel(block.text) && !resolveText(savedSheet, block.attrsLine).style) scope = 'word';
-    const ranges: Partial<Record<Scope, Pick<TextRange, 'start' | 'end'>>> = {
-      word: getWordAtOffset(text, target.at),
-      sentence: getSentenceAtOffset(text, target.at),
-    };
-    const { start, end } = ranges[scope] ?? { start: 0, end: text.length };
-    setTarget({ ...target, scope, start, end });
+  const spacingAfter = (distance: number): { label: string; ops: NoteOp[] } => {
+    const choice = savedText();
+    return choice ? dragSpacing(choice, spacingFor(choice, 'x')!, distance) : { label: '', ops: [] };
   };
 
-  return { target, menu, open: setTarget, close, pick, live, liveEnd, widen };
+  return {
+    target,
+    menu,
+    open: setTarget,
+    close: () => setTarget(null),
+    pick,
+    live,
+    liveEnd,
+    spacing: (distance) => {
+      const { label, ops } = spacingAfter(distance);
+      editor.preview(ops);
+      return label;
+    },
+    spacingEnd: (distance, isDone) => {
+      if (isDone) editor.apply(spacingAfter(distance).ops);
+      else editor.preview(null);
+    },
+  };
 }

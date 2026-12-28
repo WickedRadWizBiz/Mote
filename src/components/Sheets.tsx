@@ -1,19 +1,19 @@
-/** What the bottom bar and the dial open: Add, Pages and the picture chooser. */
+/** The sheets that the bottom bar and the dial open: Add, Pages and the picture chooser. */
 
 import React, { useRef, useState } from 'react';
-import { COLUMN_CHOICES, GUIDE_CHOICES, PageLook } from '../utils/dialMenus';
+import { COLUMN_CHOICES, GUIDE_CHOICES, PageLook, SHAPE_CHOICES } from '../utils/pictureMenus';
+import { ShapeName } from '../utils/pictures';
 import { BottomSheet, SheetChoices, SheetField, SheetRow } from './BottomSheet';
 
 interface PictureSheetProps {
   title: string;
   startsWithAddress?: boolean;
-  suggestions?: { url: string; src: string; alt: string }[]; // Pictures already in the note
   onFile: (file: File) => void;
   onAddress: (url: string) => void;
   onClose: () => void;
 }
 
-export const PictureSheet: React.FC<PictureSheetProps> = ({ title, startsWithAddress = false, suggestions = [], onFile, onAddress, onClose }) => {
+export const PictureSheet: React.FC<PictureSheetProps> = ({ title, startsWithAddress = false, onFile, onAddress, onClose }) => {
   const [isAddress, setIsAddress] = useState(startsWithAddress);
   const input = useRef<HTMLInputElement | null>(null);
 
@@ -23,13 +23,6 @@ export const PictureSheet: React.FC<PictureSheetProps> = ({ title, startsWithAdd
         <SheetField label="Picture address" action="Use" type="url" placeholder="https://" onDone={onAddress} />
       ) : (
         <>
-          {suggestions.length > 0 && (
-            <div className="sheet-pictures">
-              {suggestions.map(({ url, src, alt }) => (
-                <button key={url} type="button" aria-label={alt || 'Picture in this note'} style={{ backgroundImage: `url("${src}")` }} onClick={() => onAddress(url)} />
-              ))}
-            </div>
-          )}
           <SheetRow label="From phone" hint="Stays on this device" onClick={() => input.current?.click()} />
           <SheetRow label="From address" onClick={() => setIsAddress(true)} />
           <input
@@ -53,15 +46,26 @@ interface AddSheetProps {
   canShowTitle: boolean;
   onPicture: () => void;
   onText: () => void;
+  onShape: (shape: ShapeName) => void;
   onMask: (type: 'clip' | 'punch', words: string) => void;
   onShowTitle: () => void;
   onClose: () => void;
 }
 
-export const AddSheet: React.FC<AddSheetProps> = ({ canShowTitle, onPicture, onText, onMask, onShowTitle, onClose }) => {
+export const AddSheet: React.FC<AddSheetProps> = ({ canShowTitle, onPicture, onText, onShape, onMask, onShowTitle, onClose }) => {
+  const [isShape, setIsShape] = useState(false);
   const [mask, setMask] = useState<'clip' | 'punch' | null>(null);
-  const title = mask === 'clip' ? 'Photo text' : mask === 'punch' ? 'Cut-out text' : 'Add';
+  const title = mask === 'clip' ? 'Photo text' : mask === 'punch' ? 'Cut-out text' : isShape ? 'Shape' : 'Add';
 
+  if (isShape) {
+    return (
+      <BottomSheet title={title} onClose={onClose}>
+        {SHAPE_CHOICES.map(({ id, label }) => (
+          <SheetRow key={id} label={label} onClick={() => onShape(id)} />
+        ))}
+      </BottomSheet>
+    );
+  }
   return (
     <BottomSheet title={title} onClose={onClose}>
       {mask ? (
@@ -76,6 +80,7 @@ export const AddSheet: React.FC<AddSheetProps> = ({ canShowTitle, onPicture, onT
         <>
           <SheetRow label="Picture" onClick={onPicture} />
           <SheetRow label="Text" onClick={onText} />
+          <SheetRow label="Shape" onClick={() => setIsShape(true)} />
           <SheetRow label="Photo text" hint="Large words filled with a photo" onClick={() => setMask('clip')} />
           <SheetRow label="Cut-out text" hint="Large words cut from a card" onClick={() => setMask('punch')} />
           {canShowTitle && <SheetRow label="Show title" hint="Puts the note's title on the page" onClick={onShowTitle} />}
@@ -87,7 +92,7 @@ export const AddSheet: React.FC<AddSheetProps> = ({ canShowTitle, onPicture, onT
 
 interface PagesSheetProps {
   page: PageLook;
-  onChange: (key: keyof PageLook, value: string) => void;
+  onChange: (key: 'columns' | 'guides', value: string) => void;
   onClose: () => void;
 }
 

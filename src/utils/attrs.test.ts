@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attrMap, isAttrList, parseAttrs, patchAttrs } from './attrs';
+import { attrList, attrMap, isAttrList, parseAttrs, patchAttrs } from './attrs';
 
 test('parseAttrs splits on the first colon and decodes commas and brackets', () => {
   assert.deepEqual(
@@ -33,4 +33,15 @@ test('isAttrList tells attributes from prose', () => {
   const known = new Set(['columns']);
   assert.ok(isAttrList('columns:2, later-key', known));
   for (const raw of ['is a word', 'columns 2', 'other:2', '', 'columns:2, and so on']) assert.ok(!isAttrList(raw, known), raw);
+});
+
+test('a repeated attribute is changed as a list, in place and in order', () => {
+  const raw = ' fill:rust, col:2, fill: texture linen 40% , x';
+  assert.deepEqual(attrList(raw, 'fill'), ['rust', 'texture linen 40%']);
+  assert.equal(patchAttrs(raw, { fill: ['rust', 'texture linen 40%'] }), raw);
+  assert.equal(patchAttrs(raw, { fill: ['rust', 'texture linen 40%', 'a,b'] }), ' fill:rust, col:2, fill: texture linen 40% , fill:a%2Cb, x');
+  assert.equal(patchAttrs(raw, { fill: ['moss'] }), ' fill:moss, col:2, x');
+  assert.equal(patchAttrs(raw, { fill: [] }), ' col:2, x');
+  assert.equal(patchAttrs('col:2', { fill: ['a', 'b'] }), 'col:2, fill:a, fill:b');
+  assert.equal(patchAttrs(raw, { col: '3' }), raw.replace('col:2', 'col:3'));
 });

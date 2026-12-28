@@ -42,9 +42,3 @@ export function usePhotos(text: string): Photos {
     cssVariables,
   };
 }
-
-/** A picture address as a CSS image. Stored photos go through a custom property set on the page. */
-export function cssImage(url: string): string {
-  const id = photoId(url);
-  return id === null ? `url("${url.replace(/["\\\n]/g, encodeURIComponent)}")` : `var(--photo-${id}, none)`;
-}

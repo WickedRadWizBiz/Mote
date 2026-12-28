@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { attrMap } from './attrs';
 import { SAMPLE_DOCUMENTS } from '../data/sampleDocuments';
 import { getDocumentTitle, parseMoteMarkdown } from './markdownParser';
 import { Note, NoteOp, applyOp, joinNote, pageAttrs, parseNote, settleNote } from './noteModel';
@@ -58,8 +59,8 @@ test('a note is read into blocks with their /text line', () => {
   ]);
   const parsed = parseMoteMarkdown(EXAMPLE);
   assert.deepEqual(parsed.styleLines.map((line) => line.style), ['body', 'quote']);
-  assert.equal(pageAttrs(parsed.pageLines).get('columns'), '2');
-  assert.deepEqual([...pageAttrs(['/page fixed, running:My title']).keys()], ['fixed', 'running']);
+  assert.equal(attrMap(pageAttrs(parsed.pageLines)).get('columns'), '2');
+  assert.deepEqual([...attrMap(pageAttrs(['/page fixed, running:My title'])).keys()], ['fixed', 'running']);
 });
 
 test('lines that only look like layout stay prose', () => {

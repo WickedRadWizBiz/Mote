@@ -41,7 +41,7 @@ It unites four traditionally separate paradigms into a single calm surface:
 
 ### 2.1 Aesthetic Direction
 - **Editorial Vellum & Monolith Minimalism**: Replaces clinical `#FFFFFF` / `#000000` screens with warm natural pigments, subtle translucent surfaces (`backdrop-filter: blur(16px)`), and zero-icon ergonomic controls.
-- **No Unnecessary Chrome**: Navigation, solar controls, meditation modes, and document switching live in a single slim, responsive top bar (`44px` / `h-11`), while Undo, Pages and Add live in the `56px` bottom **Mote Bar**. Everything else about the look of a page is reached by holding the thing itself (see section 6).
+- **No Unnecessary Chrome**: Navigation, solar controls, meditation modes, and document switching live in a single slim, responsive top bar (`44px` / `h-11`), while Undo, Pages and Add live in the `56px` bottom **Mote Bar**. Everything else about the look of a page is reached by holding or dragging the thing itself (see sections 5 and 6).
 
 ### 2.2 Typography & Type Scale
 
@@ -65,6 +65,13 @@ It unites four traditionally separate paradigms into a single calm surface:
 | **Dynamic · Golden Hour** (`8°–25°`) | `#F7EDE2` | `145deg: #F9EFE4 → #EED5BA` | `#221915` | `#785E4F` | `rgba(235, 168, 92, 0.50)` | `0.28` | `105°` | `450` |
 | **Dynamic · Dusk / Sunrise** (`-12°–8°`) | `#1B1A24` | `170deg: #261F2C → #161722` | `#E8E2D8` | `#968E9C` | `rgba(196, 130, 110, 0.45)` | `0.15` | `90°` | `380` |
 | **Dynamic · Night** (`≤ -12°`) | `#0C0F14` | `180deg: #11151C → #0C0F14` | `#D8DCE3` | `#7A8494` | `rgba(42, 52, 70, 0.55)` | `0.06` | `220°` | `340` |
+
+**Swatches** (for text, fills and gradients) follow the theme, so a note keeps readable colors in Night. The first five are for text on the page (contrast `4.5:1` or more), the others for fills:
+
+| | `ink` | `muted` | `bronze` | `rust` | `moss` | `paper` | `sand` | `rose` | `sage` | `sky` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Day** | Primary ink | `#5C5249` | `#7A4F28` | `#93361F` | `#48542A` | `#FFFBF3` | `#E6CFA9` | `#E3B7A4` | `#BCC5A0` | `#AFC3CB` |
+| **Night** | Primary ink | `#A3ACBA` | `#DDB07F` | `#EB9A7E` | `#B4C488` | `#FFFBF3` | `#6B5638` | `#6E4440` | `#4A5738` | `#34495C` |
 
 ### 2.4 Solar Elevation Chronometry Math
 Local solar elevation angle $\alpha \in [-90^\circ, +90^\circ]$ is recomputed every `60s` from the absolute instant (UTC) and coordinates, with an interactive top-bar override slider (`-60°` Midnight to `+80°` Solar Noon). Coordinates are those of the device time zone's reference city, so no location permission is needed; a zone with no city uses `37.77° N` and `15°` of longitude per hour of standard UTC offset.
@@ -145,29 +152,32 @@ All layout state lives inside plain Markdown so documents remain portable and re
 /punch LIGHT & SHADOW
 
 /style quote size:30, color:rust
-/page columns:2
+/page columns:2, fill:sage 40%, fill:texture paper 25%
 
 /text body, dropcap
 The morning sun creeps over the [basalt ledge :: color:rust, size:24] without a sound.
 
-![Quarry at dawn :: col:4, span:3, rows:10, down:2, wrap:box, round:12](photo:k3f9a2)
+![Quarry at dawn :: col:4, span:3, rows:10, down:2, wrap:box, round:12, fill:rust 40%](photo:k3f9a2)
+
+![Circle :: col:5, span:2, rows:5, fill:bronze to rust 135deg](shape:circle)
 
 /text quote
 Space was never empty.
 ```
 
-**One attribute grammar everywhere**: comma-separated `name` or `key:value`, split at the first `:`. A comma inside a value is `%2C` and `]` is `%5D`. Unknown attributes are kept as written, and an edit rewrites only the attributes it changes.
+**One attribute grammar everywhere**: comma-separated `name` or `key:value`, split at the first `:`. A comma inside a value is `%2C` and `]` is `%5D`. Unknown attributes are kept as written, and an edit rewrites only the attributes it changes. Only `fill` may be repeated, once for each layer.
 
 | Line | Meaning |
 | :--- | :--- |
 | `/text <style>, <attrs>` | Look of the block that starts on the very next line. The style name may be left out. |
 | `/style <style> <attrs>` | Changes a style for the whole note. |
-| `/page <attrs>` | Page settings: `columns:1\|2\|3\|62/38`, `guides:16\|24\|32`. Reserved for later stages and preserved now: `fixed`, `layout`, `text`, `numbers`, `running`. |
+| `/page <attrs>` | Page settings: `columns:1\|2\|3\|62/38`, `guides:16\|24\|32`, `fill:<layer>`. Reserved for later stages and preserved now: `fixed`, `layout`, `text`, `numbers`, `running`. |
 | `[words :: attrs]` | The look of some words. `**bold**` and `*italic*` stay ordinary Markdown. |
-| `![alt :: attrs](url)` | A picture. `photo:<id>` is a photo stored on this device. |
+| `![alt :: attrs](url)` | A picture. `photo:<id>` is a photo stored on this device. `shape:box`, `shape:circle` and `shape:line` are drawn instead and take the same attributes. |
 
 - **Styles**: `headline`, `intro`, `body`, `quote`, `caption`, `byline`. Text without a `/text` line is body.
-- **Text attributes**: `size`, `weight`, `lines`, `letters`, `align`, `color` (`ink`, `muted`, `bronze`, `rust`, `moss`, `paper`), `dropcap` / `dropcap:off`, `fill:<picture url>`. Words allow `size`, `weight`, `letters`, `color` and `fill`.
+- **Text attributes**: `size`, `weight`, `lines`, `letters` and `words` (space between letters and words, in em), `align`, `color:<swatch>`, `dropcap` / `dropcap:off`, `fill:<layer>`. Words allow `size`, `weight`, `letters`, `words`, `color` and `fill`.
+- **Fill layers**, bottom first: `fill:rust`, `fill:sand to rose 160deg`, `fill:texture linen` (`paper`, `linen`, `grain`, `halftone`) or `fill:<picture url>`, each with an opacity at the end when it is not full, as in `fill:rust 40%`. They show through letters, lie over a picture, fill a shape, or lie behind the whole page. A single full color on text is written as `color:`.
 - **Lookalikes stay text**: a line such as `/page is a word`, or brackets without a known attribute, is ordinary prose.
 
 **Image Directive Parser Rules (`![alt :: attr1, attr2](url)`):**
@@ -191,7 +201,7 @@ Space was never empty.
 
 ### 4.4 Columns, Picture Grid, Guides & Drop Caps
 - **Columns** (`/page columns:`): `1` is a centered measure (`max-w-2xl`). `2` and `3` balance the text across CSS columns with a hairline between them. `62/38` splits the blocks over two uneven columns. A headline, intro or byline at the top runs across all columns. Columns also show on a phone.
-- **Picture grid**: Six columns with `12px` gaps and `24px` rows, inside the text column. Moving or resizing a picture snaps to it. The grid is drawn only while a picture moves. **Double-tapping a picture turns snapping off or on** for that picture (`snap:off`).
+- **Picture grid**: Six columns with `12px` gaps and `24px` rows, inside the text column. Moving or resizing a picture snaps to it. The grid is drawn only while a picture moves and when snapping changes. **Triple-tapping a picture turns snapping off or on** for that picture (`snap:off`), as does Frame → Snap.
 - **Wrapping**: `wrap:box` floats the picture on the side with less text room, with `shape-outside` keeping lines above it full width. With less than 1.5 grid columns left beside it, the text goes above and below instead.
 - **Baseline guides** (`/page guides:`): Horizontal rules every `16px`, `24px` or `32px`.
 - **Drop caps**: On the first body paragraph unless `dropcap:off`, and on any paragraph with `dropcap`.
@@ -207,22 +217,34 @@ Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw E
 | User Gesture | Detection Criteria | Result |
 | :--- | :--- | :--- |
 | **Tap text** | Press and release without moving | The paragraph becomes editable, with the caret where the tap landed. It turns idle again when focus leaves it. |
+| **Double-tap text** | 2nd tap within `400ms` | Selects the word. |
+| **Triple-tap text** | 3rd tap within `400ms` | Selects the sentence. |
+| **Triple-tap selected text** | On a selected sentence | Selects the paragraph. |
+| **Drag selected text sideways** | Movement `> 8px` | Changes the space between letters for one word, between words for more. The selection stays, so it can be dragged again. |
+| **Drag selected text up or down** | More than one word selected | Changes the space between the lines. |
+| **Two fingers sideways on a paragraph** | A step every `60px` | Snaps the alignment: to the right left → center → right, to the left right → center → left. Justified text goes to the center first. |
 | **Hold** | `380ms` with movement `< 8px` | Opens the dial for the word, picture or page under the thumb. Moving sooner is a normal scroll. |
-| **Double-tap text** | 2nd tap within `400ms` | Selects the sentence. |
-| **Triple-tap text** | 3rd tap within `400ms` | Selects the paragraph. |
+| **Hold, then slide level** | First `16px` inside the spacing lane (section 6.1) | The dial fades and the slide changes the spacing, in one motion. |
 | **Hold a selection** | Hold that starts inside selected text | Opens the dial for exactly that text. |
 | **Hold while typing** | Hold in the focused paragraph, outside a selection | Left to the phone's own select and copy. |
 | **Tap a picture** | | Selects it and shows two corner handles (`48px` touch area). |
 | **Drag a selected picture or handle** | Movement `> 8px` | Moves or resizes it. An unselected picture scrolls with the page. |
-| **Double-tap a picture** | 2nd tap within `400ms` | Turns snapping to the grid on or off. |
+| **Double-tap a picture** | 2nd tap within `400ms` | Goes inside the frame: dragging moves the picture, the corner handles and pinching zoom it. A tap outside leaves. |
+| **Triple-tap a picture** | 3rd tap within `400ms` | Turns snapping to the grid on or off, and changes nothing else. |
 | **Pull down at the top** | Drag down from the top of the page | Rests the page `40%` lower, within reach of the thumb, until it is scrolled or tapped. |
 | **Mouse** | | Click and drag work as in any editor. An unmoved hold or a right-click opens the dial. |
 | **Keyboard** | `Tab`, `Shift+F10` or the Menu key | Focus starts editing; the key opens the dial. |
 
 Word, sentence and paragraph boundaries are found in the visible text, with Unicode word characters `[\p{L}\p{N}_'-]`.
 
+**Hints** fade in at the bottom, above the on-screen keyboard, `400ms` after the last tap, and name the next step. Each is shown once ever:
+- After the caret: "Double tap to select the word"
+- After a word: "Triple tap to select the sentence"
+- After a sentence: "Triple tap again to select the paragraph"
+- Inside a picture: "Drag to move the picture, corners to zoom"
+
 ### 5.2 Undo
-One history of whole-note source text covers typing, layout and Raw Edit, so Undo restores the exact source. Typing in one paragraph is grouped until a `1s` pause, another paragraph or `40` characters. A dial gesture or a drag is one step. `Ctrl/Cmd+Z`, `Shift+Z` and `Y` and the phone keyboard's own undo use the same history, which starts over when another note is opened.
+One history of whole-note source text covers typing, layout and Raw Edit, so Undo restores the exact source. Typing in one paragraph is grouped until a `1s` pause, another paragraph or `40` characters. A dial gesture, a drag, or a change in the Fill panel is one step. `Ctrl/Cmd+Z`, `Shift+Z` and `Y` and the phone keyboard's own undo use the same history, which starts over when another note is opened.
 
 ### 5.3 Background vs. Prose Pointer Arbitrage
 - The hydrodynamic `<canvas>` uses `pointer-events: none` so it **never** intercepts text clicks, drags, or hold gestures.
@@ -238,17 +260,28 @@ Holding text, a picture or empty page opens a dial of up to six wedges around th
 - **Slide and release** on a wedge to pick it. A wedge with options shows them in place, ready to tap.
 - **Release without moving** keeps the dial open for tapping.
 - **Rest `180ms` on Size or Spacing, then circle** to change the value live, clockwise for more. The dial fades so the page can be seen.
-- **The hub widens the choice**: Word, Sentence, Paragraph, then all text of that style (`/style`).
+- **Slide level on text** to change the spacing instead. On a whole dial this lane is the seam between two wedges, `12°` to each side of level. On a half dial it is only the side that faces the edge, up to `30°`. The way to every wedge keeps `18°` free of it. Small marks on the hub show where a lane is.
+- **The hub** names what is chosen. A tap on it goes back or closes.
+- **All text of a style** (`/style`): in Style, the style in use reads "All Body", "All Quote" and so on.
 
 | Dial | Wedges and options |
 | :--- | :--- |
-| **Text** | **Style** (six styles) · **Size** (Smaller, Bigger, Lighter, Bolder, Reset) · **Spacing** (Lines, Letters, Reset) · **Align** (Left, Center, Right, Justify) · **Color** (six swatches) · **Effects** (Bold, Italic, Drop cap, Picture fill, Clear) |
-| **Picture** | **Fit** (Fill, Whole, Move inside, Bigger, Smaller, Reset) · **Wrap** (Beside, Above and below) · **Layer** (In text, Behind, In front) · **Look** (Fade, Blur, Blend, Reset) · **Frame** (Square, Rounded, Circle, Line) · **Swap** (From phone, From address, Describe, Remove) |
-| **Page** | **Picture** · **Columns** · **Grid** |
+| **Text** | **Style** (six styles) · **Size** (Smaller, Bigger, Lighter, Bolder, Reset) · **Spacing** (Lines, Letters and Reset for a word; Lines, Words and Letters for more) · **Align** (Left, Center, Right, Justify) · **Fill** · **Effects** (Bold, Italic, Drop cap, Clear) |
+| **Picture** | **Fit** (Fill frame, Whole, Move inside, Bigger, Smaller, Reset) · **Wrap** (Beside, Above and below) · **Layer** (In text, Behind, In front, Fade, Blur, Blend) · **Fill** · **Frame** (Square, Rounded, Circle, Line, Snap) · **Swap** (From phone, From address, Describe, Remove) |
+| **Shape** | **Fill** · **Wrap** · **Layer** (without Blur) · **Frame** · **Shape** (Box, Circle, Line, Describe, Remove) |
+| **Page** | **Picture** · **Shape** (Box, Circle, Line) · **Fill** · **Columns** · **Grid** |
 
 **Access**: The dial is a `menu` of `menuitem` / `menuitemradio` wedges, and live values are `slider`s. Arrow keys move, `Enter` picks, `Escape` goes back and then closes, and focus returns to where it was. Reduced motion is respected.
 
-### 6.2 The Mote Bar
+### 6.2 The Fill Panel
+Fill opens a panel in the lower part of the screen, above the Mote Bar, with what is being filled still in view.
+
+- **Layers**: A strip of chips, bottom layer first, and `+` for a new one. **Lower**, **Higher** and **Remove** act on the chosen layer.
+- **Kinds**: **Color** (ten swatches), **Gradient** (six ready pairs, or two swatches and a turn of `45°`), **Texture** (drawn by the app, nothing is downloaded) and **Photo** (from the note, the phone or an address). A choice replaces the chosen layer. A texture is see-through, so it goes on top of a color or photo instead.
+- **Opacity**: Shows live and is saved on letting go. New layers over pictures and behind the page start see-through.
+- **Done**, `Escape` or a tap on the page closes it.
+
+### 6.3 The Mote Bar
 A `56px` bar at the bottom, plus the safe area, with three words and no icons:
 
 ```
@@ -259,15 +292,15 @@ A `56px` bar at the bottom, plus the safe area, with three words and no icons:
 
 - **Undo**: Tap to undo, hold to redo.
 - **Pages**: A sheet with columns and guides.
-- **Add**: A sheet with Picture, Text, Photo text (`/clip`), Cut-out text (`/punch`) and Show title.
+- **Add**: A sheet with Picture, Text, Shape, Photo text (`/clip`), Cut-out text (`/punch`) and Show title.
 
 ### Haptic Vocabulary (`navigator.vibrate` on Web / `VibrationEffect` on Native Android)
 | Interaction | Pattern |
 | :--- | :--- |
-| Moving across wedges, one step of a live value | `4ms` |
-| Picture snaps to a new place, a dial level opens, Undo | `8ms` |
-| Live value takes over | `12ms` |
-| Dial opens, Redo by holding | `14ms` |
+| Moving across wedges, one step of a live value or of spacing | `4ms` |
+| Picture snaps to a new place, alignment snaps, a dial level opens, Undo | `8ms` |
+| Live value or spacing takes over | `12ms` |
+| Dial opens, word selected, Redo by holding | `14ms` |
 | Sentence selected | `18ms` |
 | Paragraph selected | `25ms` |
 | Snapping turned on or off | `[12, 40, 12]ms` |
@@ -364,6 +397,7 @@ MIDI-accurate pitch engine ($f = 440 \cdot 2^{(\text{midi} - 69)/12}$, where $A4
 
 - **Client Storage**: Documents autosave reactively to `localStorage` under key `mote_documents` (`Array<{ id, title, content, updatedAt }>`).
 - **Photos**: Pictures from the phone are kept in IndexedDB (`mote` / `photos`), at most `2400px` on the long side, and a note refers to them as `photo:<id>`. They never leave the device. Photos in no note are removed at startup once they are a day old, so Undo stays safe. A missing photo shows an empty frame with "Choose picture".
+- **Hints**: The names of the hints that were shown are kept in `localStorage` under `mote_hints`.
 - **Seeded Editorial Library**: Ships with 3 showcase documents demonstrating Mote's capabilities out of the box:
   1. *The Architecture of Silence* — demonstrates `Z -1` full-bleed backdrop (`dim:35, blur:4, blend:mult`), `/scrim radial`, `/clip SILENCE`, and surface tension prose.
   2. *Solar Chronometry & Spatial Depth* — demonstrates `Z +0.5` depth split, `/scrim bottom`, `/blend screen`, and `/punch LIGHT & SHADOW`.
@@ -428,8 +462,8 @@ Pure computational logic is decoupled from React components for deterministic un
 - **Ripple Physics Module**: `calculateRippleImpact`, `pruneExpiredRipples`
 - **Spatial Markdown Parser Module**: `parseImageDirective`, `parseMoteMarkdown`
 - **Gesture Boundary Selection Module**: `getWordAtOffset`, `getSentenceAtOffset`, `getParagraphAtOffset`
-- **Note Model Module**: `parseNote`, `joinNote`, `applyOp`, `reconcile`, plus `attrs`, `richText`, `styles`, `pictures` and `noteHistory`
-- **Page Layout Module**: `rectFor`, `placeFor`, `pictureLayout`, `dialShape`, `wedgeAt`, `turnDelta`, with dial menus as data in `dialMenus`
+- **Note Model Module**: `parseNote`, `joinNote`, `applyOp`, `reconcile`, plus `attrs`, `richText`, `styles`, `pictures`, `fills` and `noteHistory`
+- **Page Layout Module**: `rectFor`, `placeFor`, `pictureLayout`, `dialShape`, `wedgeAt`, `turnDelta`, `spacingLanes`, with dial menus as data in `dialMenus` (text) and `pictureMenus` (pictures, shapes, page)
 - **Musical Scales & Acoustic Categorizer**: `noteToFreq`, `getSolarScale`, `categorizeChar`
 
 ---
@@ -460,19 +494,19 @@ Pure computational logic is decoupled from React components for deterministic un
 
 ## 13. Verification, Automated Test Suite & Known Hardening Items
 
-### Automated Unit Test Coverage (93/93 Passing)
+### Automated Unit Test Coverage (111/111 Passing)
 Run via `npm test`:
 - **Solar Math (`7 tests`)**: Published sunrise/sunset times for five cities, a June day in San Francisco, time zone to coordinates, independence from the device clock zone, noon/midnight elevation bounds, phase threshold mapping, Daylight/Night/Dynamic pigment specs.
 - **Ripple Physics (`4 tests`)**: Active typing suppression, radial outward swell displacement, inner-zone micro-tracking boost, expired ripple pruning.
 - **Markdown & Z-Axis Parser (`10 tests`)** and **Inline Markdown (`4 tests`)**: Image shorthand, slash commands, titles, prose that round-trips without loss, bold and headings.
 - **Audio Scales & Keystrokes (`3 tests`)**: `A4 = 440Hz` / `C4 ≈ 262Hz` accuracy, Daylight/Night LPF & scale specs, vowel vs. consonant vs. punctuation acoustic classification.
 - **Gesture Selection (`3 tests`)**: Unicode word boundary detection, sentence punctuation boundary resolution, double-newline paragraph extraction.
-- **Saved Format (`33 tests`)**: `attrs` (5), `richText` (10), `noteModel` (14) and `noteHistory` (4): lossless round trips, edits that change only their own lines, lookalikes that stay prose, block identity, undo grouping.
-- **Layout & Dial (`29 tests`)**: `styles` (4), `pictures` (5), `pageGrid` (4), `dialGeometry` (6) and `dialMenus` (10): color contrast, picture attributes, snapping, wedge choice at every edge, circling, what each dial choice writes.
+- **Saved Format (`39 tests`)**: `attrs` (6), `richText` (10), `noteModel` (14), `noteHistory` (4) and `fills` (5): lossless round trips, repeated attributes, edits that change only their own lines, lookalikes that stay prose, block identity, undo grouping.
+- **Layout & Dial (`41 tests`)**: `styles` (4), `pictures` (5), `pageGrid` (4), `dialGeometry` (8), `dialMenus` (12), `pictureMenus` (6) and `hints` (2): color contrast, picture attributes, snapping, wedge choice at every edge and against the spacing lane, circling, what each dial choice writes, hints that show once.
 
 ### Known Polish & Hardening Items for Next Iterations
 1. **True Per-Word Ripple Geometry**: Measuring real DOM `Range.getClientRects()` or tokenized word spans (while preserving `contentEditable` stability) will elevate rigid-body surface-tension drift from paragraph blocks to individual floating words.
 2. **True Continuous OKLab Interpolation**: Replacing discrete solar phase stops with continuous OKLab `L, a, b` blending across `-18°` to `+65°` solar elevation.
 3. **Optional Backspace Lock in Drift Mode**: Adding a toggleable Backspace guard in Drift Mode to match the PRD's full "Inner Critic" suppression.
 4. **Two-Finger Pinch / `Space + Cmd` Pan-Inside-Glyph**: Extending pointer drag inside `/clip` glyphs to support multi-touch pinch zoom and `Space + Cmd/Ctrl` precision panning.
-5. **Real Phone Pass**: Android's own long-press menu, the on-screen keyboard and haptics can only be checked on a real phone, as can iPhone Safari.
+5. **Real Phone Pass**: Android's own long-press menu, the on-screen keyboard, two-finger gestures and haptics can only be checked on a real phone, as can iPhone Safari.

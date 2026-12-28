@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getAtmosphericPalette } from './solarMath';
-import { SWATCHES, luminance, resolveText, styleSheet, swatch } from './styles';
+import { INKS, luminance, resolveText, styleSheet, swatch } from './styles';
 
 test('a block takes its style, then the note changes, then its own', () => {
   const sheet = styleSheet([{ style: 'quote', attrs: 'size:34, color:rust' }, { style: 'quote', attrs: 'size:40' }]);
@@ -24,11 +24,11 @@ test('wrong values are ignored and extreme ones limited', () => {
   assert.deepEqual([look.size, look.weight, look.color, look.dropCap], [19, 800, 'ink', false]);
 });
 
-test('every swatch but paper is readable on every page color', () => {
+test('every ink is readable on every page color', () => {
   const palettes = [getAtmosphericPalette('daylight'), getAtmosphericPalette('night'), ...[60, 15, 0, -8, -40].map((angle) => getAtmosphericPalette('dynamic', angle))];
   for (const palette of palettes) {
     for (const page of palette.canvasBgGradient.match(/#[0-9A-F]{6}/gi)!) {
-      for (const name of SWATCHES.filter((s) => s !== 'paper')) {
+      for (const name of INKS) {
         const [dark, light] = [luminance(page), luminance(swatch(name, palette))].sort((a, b) => a - b);
         const contrast = (light + 0.05) / (dark + 0.05);
         assert.ok(contrast >= 4.5, `${name} on ${page} (${palette.phase}): ${contrast.toFixed(2)}`);

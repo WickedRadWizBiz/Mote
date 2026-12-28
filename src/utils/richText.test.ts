@@ -90,6 +90,6 @@ test('patchRange never changes the words, wherever the range falls', () => {
 
 test('rangeStyle reports what the whole range shares', () => {
   const style = rangeStyle('a **b [c :: color:rust]** d', 4, 5);
-  assert.deepEqual([style.bold, style.italic, style.attrs.get('color')], [true, false, 'rust']);
+  assert.deepEqual([style.bold, style.italic, style.attrs], [true, false, 'color:rust']);
   assert.equal(rangeStyle('a **b** c', 0, 5).bold, false);
 });

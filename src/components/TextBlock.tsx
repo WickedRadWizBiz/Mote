@@ -2,8 +2,8 @@
 
 import React from 'react';
 import { StyleName } from '../utils/directives';
+import { letterFill } from '../utils/fills';
 import { ResolvedText } from '../utils/styles';
-import { cssImage } from '../utils/usePhotos';
 import { EditableParagraph } from './EditableParagraph';
 
 interface TextBlockProps {
@@ -43,19 +43,20 @@ export const TextBlock: React.FC<TextBlockProps> = ({ id, text, look, hasDropCap
       onTextChange={(next) => onTextChange(id, next)}
       onDone={() => onDone(id)}
       className={`transition-transform duration-100 ease-out outline-none cursor-text ${isFogged ? 'opacity-20' : 'opacity-100'} ${
-        look.fill ? 'mote-fill' : ''
+        look.fills.length ? 'mote-fill' : ''
       } ${hasDropCap ? DROP_CAP : ''}`}
       style={{
         ...headingVariables(look),
+        ...(look.fills.length ? letterFill(look.fills) : {}),
         fontSize: `${look.size}px`,
         lineHeight: look.lines,
         letterSpacing: `${look.letters + drift.trackingBoost}em`,
+        wordSpacing: look.words ? `${look.words}em` : undefined,
         fontWeight: look.weight,
         fontStyle: look.italic ? 'italic' : undefined,
         textAlign: look.align,
         hyphens: isLoose && look.style !== 'headline' ? 'auto' : undefined,
         color: look.color === 'ink' ? undefined : `var(--swatch-${look.color})`,
-        backgroundImage: look.fill ? cssImage(look.fill) : undefined,
         marginBottom: look.style ? SPACE_BELOW[look.style] : undefined,
         transform: isMoving ? `translate3d(${drift.dx}px, ${drift.dy}px, 0)` : undefined,
       }}

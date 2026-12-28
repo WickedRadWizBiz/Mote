@@ -2,16 +2,20 @@
  * Reads the attributes of a picture line. Older keys (under, dim, blur, blend...) keep their meaning.
  */
 
-import { attrMap } from './attrs';
+import { attrList, attrMap } from './attrs';
 import { hasPlace, parsePictureLine } from './directives';
 import { LayerAsset, parseImageDirective } from './markdownParser';
 
 export type PictureLayer = 'text' | 'under' | 'over';
 export type PictureWrap = 'jump' | 'box' | 'outline';
 
+export const SHAPES = ['box', 'circle', 'line'] as const;
+export type ShapeName = (typeof SHAPES)[number];
+
 export interface Picture {
   alt: string;
   url: string;
+  shape: ShapeName | null; // Drawn by the app instead of loaded: shape:box
   layer: PictureLayer;
   placed: boolean;
   col: number; // 1 to 6
@@ -29,9 +33,14 @@ export interface Picture {
   dim: number;
   blur: number;
   blend: LayerAsset['blendMode'];
+  fills: string[]; // Layers over the picture or in the shape, bottom first
 }
 
 const PHOTO_URL = /^photo:([\w-]+)$/;
+
+export const shapeUrl = (shape: ShapeName) => `shape:${shape}`;
+
+const shapeOf = (url: string): ShapeName | null => SHAPES.find((shape) => shapeUrl(shape) === url) ?? null;
 
 /** The id of a picture stored on this device, or null for an address. */
 export function photoId(url: string): string | null {
@@ -57,26 +66,30 @@ export function readPicture(line: string): Picture | null {
   const [x, y] = String(attrs.get('crop') ?? '').split('/').map(parseFloat);
   const percent = (value: number) => (Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 50);
   const span = number('span', 6, 0.5, 6);
+  const shape = shapeOf(parts.url);
+  const isRound = attrs.has('round') ? attrs.get('round') === 'full' : shape === 'circle';
 
   return {
     alt: parts.alt,
     url: parts.url,
+    shape,
     layer: asset.plane === -1 ? 'under' : asset.plane === 1 ? 'over' : 'text',
     placed: hasPlace(parts.attrs),
     col: number('col', 1, 1, 7 - span),
     span,
-    rows: attrs.has('rows') ? number('rows', 10, 1, 200) : null,
+    rows: attrs.has('rows') || shape ? number('rows', 10, 1, 200) : null,
     down: number('down', 0, 0, 500),
     wrap: wrap === 'box' || wrap === 'outline' ? wrap : 'jump',
     fit: attrs.get('fit') === 'contain' ? 'contain' : 'cover',
     crop: { x: percent(x), y: percent(y) },
     zoom: number('zoom', 1, 1, 6),
-    round: attrs.get('round') === 'full' ? 'full' : number('round', 0, 0, 200),
-    line: number('line', 0, 0, 24),
+    round: isRound ? 'full' : number('round', 0, 0, 200),
+    line: number('line', shape === 'line' ? 2 : 0, 0, 24),
     snap: attrs.get('snap') !== 'off',
     bleed: asset.bleed,
     dim: asset.dim,
     blur: asset.blur,
     blend: asset.blendMode,
+    fills: attrList(parts.attrs, 'fill'),
   };
 }

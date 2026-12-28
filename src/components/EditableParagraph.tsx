@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react';
-import { readParagraphText, textRange, writeParagraphText } from '../utils/editableText';
+import { readParagraphText, rewriteParagraph, textRange, writeParagraphText } from '../utils/editableText';
 import { changeEnd } from '../utils/noteHistory';
 
 interface EditableParagraphProps
@@ -80,9 +80,9 @@ export const EditableParagraph: React.FC<EditableParagraphProps> = ({
     const el = ref.current;
     if (!el || readParagraphText(el) === text) return;
     const before = el.textContent ?? '';
-    writeParagraphText(el, text);
+    const isKept = rewriteParagraph(el, text);
     // Undo while typing: go on where the change was
-    if (document.activeElement === el) selectText(el, changeEnd(before, el.textContent ?? ''));
+    if (!isKept && document.activeElement === el) selectText(el, changeEnd(before, el.textContent ?? ''));
   });
 
   // Showing the Markdown marks moves the text, so wait for the click to finish. On focus would be too

@@ -7,10 +7,11 @@
  */
 
 import React, { RefObject } from 'react';
-import { PageLook } from '../utils/dialMenus';
+import { boxFill } from '../utils/fills';
 import { Block } from '../utils/noteModel';
 import { ParsedDocument } from '../utils/markdownParser';
 import { GAP, ROW } from '../utils/pageGrid';
+import { PageLook } from '../utils/pictureMenus';
 import { RippleSource } from '../utils/rippleMath';
 import { SolarPalette } from '../utils/solarMath';
 import { StyleSheet } from '../utils/styles';
@@ -37,7 +38,7 @@ interface SpatialCanvasProps {
   isMeditationActive: boolean;
   pageSide: number;
   selectedId: string | null;
-  isCropping: boolean;
+  isInside: boolean;
   gridGuide: GridGuide | null;
   onToggleRawEdit: () => void;
   onChangeRawText: (text: string) => void;
@@ -53,6 +54,7 @@ const GridOverlay: React.FC<{ guide: GridGuide }> = ({ guide }) => (
   <div
     aria-hidden="true"
     data-grid
+    data-leaving={guide.isLeaving || undefined}
     className="page-grid"
     style={{ backgroundSize: `100% ${ROW}px`, backgroundPositionY: guide.top % ROW }}
   >
@@ -78,7 +80,10 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = (props) => {
       className="relative w-full h-full min-h-screen overflow-x-hidden overflow-y-auto overscroll-y-contain transition-colors duration-500 select-text"
       style={{ background: palette.canvasBgGradient, color: palette.inkColor }}
     >
-      <div ref={props.contentRef} className="relative h-full">
+      <div ref={props.contentRef} className="relative min-h-full">
+        {page.fills.map((value, i) => (
+          <div key={i} aria-hidden="true" data-page-fill className="absolute inset-0 pointer-events-none" style={boxFill(value)} />
+        ))}
         {/* Grid lines that stay on the page (/page guides) */}
         {page.guides !== 'off' && <div aria-hidden="true" className="page-guides" style={{ backgroundSize: `100% ${page.guides}px` }} />}
         {props.gridGuide && <GridOverlay guide={props.gridGuide} />}
@@ -95,7 +100,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = (props) => {
         >
           <div className="flex justify-between items-center mb-4 font-mono text-xs opacity-70 hover:opacity-100 transition-opacity">
             <span className="text-[10px] uppercase tracking-wider opacity-60">
-              Hold word · Double-tap sentence · Triple-tap para · Click to edit
+              Tap to type · Hold for the dial
             </span>
             <button
               type="button"
@@ -133,7 +138,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = (props) => {
               photos={photos}
               pageSide={props.pageSide}
               selectedId={props.selectedId}
-              isCropping={props.isCropping}
+              isInside={props.isInside}
               onTextChange={props.onTextChange}
               onDone={props.onDone}
               onChoosePicture={props.onChoosePicture}

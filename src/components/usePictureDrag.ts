@@ -1,16 +1,17 @@
 import { RefObject, useEffect, useEffectEvent, useRef } from 'react';
 import { AttrPatch } from '../utils/attrs';
-import { placePatch } from '../utils/dialMenus';
 import { vibrate } from '../utils/haptics';
 import { Note, NoteOp } from '../utils/noteModel';
 import { Anchor, COLUMNS, GAP, Grid, Place, ROW, Rect, anchorFor, placeFor, rectFor } from '../utils/pageGrid';
+import { placePatch, zoomText } from '../utils/pictureMenus';
 import { Picture, readPicture } from '../utils/pictures';
 import { CLICK_MS, HOLD_SLOP } from './useHold';
 
 const EDGE = 84; // Dragging this close to the top or bottom scrolls the page
 const SCROLL_STEP = 7;
 
-type DragMode = 'move' | 'left' | 'right' | 'crop';
+/** crop and zoom work on the picture inside its frame, the others on the frame. */
+type DragMode = 'move' | 'left' | 'right' | 'crop' | 'zoom';
 
 interface Drag {
   id: string;
@@ -21,6 +22,7 @@ interface Drag {
   x: number;
   y: number;
   pointerId: number;
+  second: { id: number; startX: number; startY: number; x: number; y: number } | null; // For pinching
   frame: DOMRect;
   /** Set once the finger has moved far enough. */
   started: { rect: Rect; anchors: Anchor[]; anchor: Anchor; anchorId: string | null; scroll: number } | null;
@@ -33,16 +35,19 @@ export interface GridGuide {
   left: number;
   top: number;
   width: number;
+  isLeaving?: boolean;
 }
 
 interface PictureDragOptions {
   note: Note;
-  croppingId: string | null;
+  insideId: string | null; // The picture that is being moved inside its frame
   isHeld: () => boolean;
   onPreview: (ops: NoteOp[] | null) => void;
   onCommit: (ops: NoteOp[]) => void;
   onGuide: (guide: GridGuide | null) => void;
 }
+
+const isInside = (mode: DragMode) => mode === 'crop' || mode === 'zoom';
 
 const px = (value: number) => Math.round(value * 100) / 100;
 
@@ -67,6 +72,15 @@ export function anchorIdOf(note: Note, id: string): string | null {
 }
 
 const gridOf = ({ width }: { width: number }): Grid => ({ width, gap: GAP, row: ROW });
+
+/** The grid lines where a picture is now. */
+export function guideAt(content: HTMLElement, note: Note, id: string): GridGuide {
+  const anchors = measureAnchors(content);
+  const anchor = anchors.find((a) => a.id === anchorIdOf(note, id)) ?? anchors[anchors.length - 1];
+  if (anchor) return { left: anchor.left, top: anchor.top, width: anchor.width };
+  const [origin, box] = [content, content.querySelector(`[data-block="${id}"]`)!.parentElement!].map((el) => el.getBoundingClientRect());
+  return { left: box.left - origin.left, top: box.top - origin.top, width: box.width };
+}
 
 /** The grid around a picture. In a row of columns, any paragraph is as wide as one of them. */
 export function gridAround(content: HTMLElement, id: string): Grid {
@@ -94,14 +108,22 @@ function resized(picture: Picture, rect: Rect, mode: DragMode, dx: number, dy: n
   return place;
 }
 
-/** Moving the picture inside its frame, in percent of what the frame hides. */
+/** Moving the picture inside its frame, in percent of what the frame hides or leaves empty. */
 function cropPatch(picture: Picture, frame: DOMRect, image: HTMLImageElement | null, dx: number, dy: number): AttrPatch {
   if (!image?.naturalWidth) return {};
-  const scale = Math.max(frame.width / image.naturalWidth, frame.height / image.naturalHeight) * picture.zoom;
-  const moved = (from: number, delta: number, hidden: number) => (hidden < 1 ? from : Math.round(Math.min(100, Math.max(0, from - (delta / hidden) * 100))));
+  const fits = [frame.width / image.naturalWidth, frame.height / image.naturalHeight];
+  const scale = (picture.fit === 'contain' ? Math.min(...fits) : Math.max(...fits)) * picture.zoom;
+  const moved = (from: number, delta: number, hidden: number) => (Math.abs(hidden) < 1 ? from : Math.round(Math.min(100, Math.max(0, from - (delta / hidden) * 100))));
   const x = moved(picture.crop.x, dx, image.naturalWidth * scale - frame.width);
   const y = moved(picture.crop.y, dy, image.naturalHeight * scale - frame.height);
-  return { crop: `${x}/${y}` };
+  return x === picture.crop.x && y === picture.crop.y ? {} : { crop: `${x}/${y}` };
+}
+
+/** How much farther apart the two fingers are, or one finger from the middle of the frame. */
+function spread({ second, frame, startX, startY, x, y }: Drag): number {
+  const middle = { x: frame.left + frame.width / 2, y: frame.top + frame.height / 2 };
+  const [from, to] = second ? [{ x: second.startX, y: second.startY }, second] : [middle, middle];
+  return Math.hypot(x - to.x, y - to.y) / Math.max(1, Math.hypot(startX - from.x, startY - from.y));
 }
 
 /**
@@ -123,8 +145,8 @@ export function usePictureDrag(
     const frame = content.current?.querySelector(`[data-picture="${id}"]`)?.getBoundingClientRect();
     if (!id || !picture || !frame) return null;
     const handle = target.closest<HTMLElement>('[data-handle]')?.dataset.handle as DragMode | undefined;
-    const mode = options.croppingId === id ? 'crop' : (handle ?? 'move');
-    return { id, mode, picture, frame, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, pointerId: e.pointerId, started: null, ops: null, key: '' };
+    const mode = options.insideId === id ? (handle ? 'zoom' : 'crop') : (handle ?? 'move');
+    return { id, mode, picture, frame, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, pointerId: e.pointerId, second: null, started: null, ops: null, key: '' };
   });
 
   const start = useEffectEvent((drag: Drag) => {
@@ -146,9 +168,14 @@ export function usePictureDrag(
     const [dx, dy] = [drag.x - drag.startX, drag.y - drag.startY + scroller.current!.scrollTop - scroll];
     const patch = (attrs: AttrPatch): NoteOp => ({ type: 'blockAttrs', id, patch: attrs });
 
-    if (mode === 'crop') {
+    if (isInside(mode)) {
       const image = content.current!.querySelector<HTMLImageElement>(`[data-picture="${id}"] img`);
-      return { ops: [patch(cropPatch(picture, drag.frame, image, dx, dy))], anchor };
+      const { second, frame } = drag;
+      if (mode === 'crop' && !second) return { ops: [patch(cropPatch(picture, frame, image, dx, dy))], anchor };
+      const zoom = zoomText(picture.zoom * spread(drag));
+      const moved = second && [(dx + second.x - second.startX) / 2, (dy + second.y - second.startY) / 2];
+      const crop = moved ? cropPatch({ ...picture, zoom: Number(zoom ?? 1) }, frame, image, moved[0], moved[1]) : {};
+      return { ops: [patch({ zoom, ...crop })], anchor };
     }
     if (mode !== 'move') {
       const local = { ...rect, x: rect.x - anchor.left, y: picture.down * ROW };
@@ -172,11 +199,11 @@ export function usePictureDrag(
     const { ops, anchor } = opsFor(drag);
     const key = JSON.stringify(ops);
     if (key === drag.key) return;
-    if (drag.key && drag.picture.snap && drag.mode !== 'crop') vibrate(8);
+    if (drag.key && drag.picture.snap && !isInside(drag.mode)) vibrate(8);
     drag.key = key;
     drag.ops = ops;
     options.onPreview(ops);
-    if (drag.mode !== 'crop') options.onGuide(drag.picture.snap ? { left: anchor.left, top: anchor.top, width: anchor.width } : null);
+    if (!isInside(drag.mode)) options.onGuide(drag.picture.snap ? { left: anchor.left, top: anchor.top, width: anchor.width } : null);
   });
 
   const finish = useEffectEvent((drag: Drag, isDone: boolean) => {
@@ -198,27 +225,38 @@ export function usePictureDrag(
       if (!drag?.started) return;
       const { top, bottom } = page.getBoundingClientRect();
       const direction = drag.y < top + EDGE ? -1 : drag.y > bottom - EDGE ? 1 : 0;
-      if (direction && drag.mode !== 'crop') {
+      if (direction && !isInside(drag.mode)) {
         page.scrollBy(0, direction * SCROLL_STEP);
         update(drag);
       }
       frame = requestAnimationFrame(scrollNearEdge);
     };
+    const begins = (now: Drag) => {
+      // The picture may move to another place in the page, so something that stays has to listen
+      page.setPointerCapture(now.pointerId);
+      start(now);
+      frame = requestAnimationFrame(scrollNearEdge);
+    };
     const down = (e: PointerEvent) => {
+      if (!e.isPrimary && drag && isInside(drag.mode) && !drag.second && !isHeld()) {
+        const [x, y] = [e.clientX, e.clientY];
+        drag.second = { id: e.pointerId, startX: x, startY: y, x, y };
+        [drag.startX, drag.startY] = [drag.x, drag.y];
+        page.setPointerCapture(e.pointerId);
+        if (!drag.started) begins(drag);
+      }
       if (!e.isPrimary || e.button !== 0) return;
       clearTimeout(forget);
       wasDragged.current = false;
       drag = begin(e);
     };
     const move = (e: PointerEvent) => {
-      if (!drag || e.pointerId !== drag.pointerId || isHeld()) return;
-      [drag.x, drag.y] = [e.clientX, e.clientY];
+      const finger = e.pointerId === drag?.pointerId ? drag : e.pointerId === drag?.second?.id ? drag.second : null;
+      if (!drag || !finger || isHeld()) return;
+      [finger.x, finger.y] = [e.clientX, e.clientY];
       if (!drag.started) {
         if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) <= HOLD_SLOP) return;
-        // The picture may move to another place in the page, so something that stays has to listen
-        page.setPointerCapture(drag.pointerId);
-        start(drag);
-        frame = requestAnimationFrame(scrollNearEdge);
+        begins(drag);
       }
       update(drag);
     };

@@ -27,6 +27,7 @@ export function usePullDown(scroller: RefObject<HTMLElement | null>, content: Re
 
     const touchStart = (e: TouchEvent) => {
       const target = e.target as HTMLElement;
+      if (isPulling) return; // A second finger
       const canPull = e.touches.length === 1 && page.scrollTop <= 0 && pull === 0 && !target.closest('[data-select], [data-no-hold], textarea');
       start = canPull ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
       isPulling = false;

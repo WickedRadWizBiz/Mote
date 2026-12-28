@@ -2,11 +2,13 @@
  * The six text styles, how a note changes them, and the color swatches that follow the theme.
  */
 
-import { attrMap } from './attrs';
+import { attrList, attrMap } from './attrs';
 import { StyleLine, StyleName, parseTextLine } from './directives';
 import { SolarPalette } from './solarMath';
 
-export const SWATCHES = ['ink', 'muted', 'bronze', 'rust', 'moss', 'paper'] as const;
+/** The first five are readable as text on the page. The rest are for fills and for text on pictures. */
+export const INKS = ['ink', 'muted', 'bronze', 'rust', 'moss'] as const;
+export const SWATCHES = [...INKS, 'paper', 'sand', 'rose', 'sage', 'sky'] as const;
 export type SwatchName = (typeof SWATCHES)[number];
 export type TextAlign = 'left' | 'center' | 'right' | 'justify';
 
@@ -15,15 +17,16 @@ export interface TextLook {
   weight: number;
   lines: number; // Line height, as a multiple of the size
   letters: number; // em
+  words: number; // em, added between words
   align: TextAlign;
   color: SwatchName;
+  fills: string[]; // Layers inside the letters, bottom first, which take the place of the color
 }
 
 export interface ResolvedText extends TextLook {
   style: StyleName | null; // The style named in the note, if any
   italic: boolean;
   dropCap: boolean | null; // null: not said, so only the first body paragraph gets one
-  fill: string | null; // Picture inside the letters
   own: Set<string>; // What the block sets itself, over its style
 }
 
@@ -34,16 +37,17 @@ export const LIMITS = {
   weight: [200, 800],
   lines: [0.9, 2.4],
   letters: [-0.06, 0.3],
+  words: [-0.2, 2],
 } as const;
 export type NumberKey = keyof typeof LIMITS;
 
 const DEFAULTS: StyleSheet = {
-  headline: { size: 46, weight: 500, lines: 1.08, letters: -0.02, align: 'left', color: 'ink' },
-  intro: { size: 23, weight: 400, lines: 1.42, letters: 0, align: 'left', color: 'ink' },
-  body: { size: 19, weight: 400, lines: 1.65, letters: 0.02, align: 'justify', color: 'ink' },
-  quote: { size: 30, weight: 400, lines: 1.25, letters: -0.005, align: 'left', color: 'bronze' },
-  caption: { size: 15, weight: 400, lines: 1.45, letters: 0.01, align: 'left', color: 'muted' },
-  byline: { size: 15, weight: 500, lines: 1.5, letters: 0.03, align: 'left', color: 'muted' },
+  headline: { size: 46, weight: 500, lines: 1.08, letters: -0.02, words: 0, align: 'left', color: 'ink', fills: [] },
+  intro: { size: 23, weight: 400, lines: 1.42, letters: 0, words: 0, align: 'left', color: 'ink', fills: [] },
+  body: { size: 19, weight: 400, lines: 1.65, letters: 0.02, words: 0, align: 'justify', color: 'ink', fills: [] },
+  quote: { size: 30, weight: 400, lines: 1.25, letters: -0.005, words: 0, align: 'left', color: 'bronze', fills: [] },
+  caption: { size: 15, weight: 400, lines: 1.45, letters: 0.01, words: 0, align: 'left', color: 'muted', fills: [] },
+  byline: { size: 15, weight: 500, lines: 1.5, letters: 0.03, words: 0, align: 'left', color: 'muted', fills: [] },
 };
 
 const ALIGNS: readonly string[] = ['left', 'center', 'right', 'justify'];
@@ -54,7 +58,8 @@ export function clampLook(key: NumberKey, value: number): number {
 }
 
 /** Reads the attributes that are valid and ignores the rest, which stay in the note. */
-export function readLook(attrs: Map<string, string | true>): Partial<TextLook> {
+export function readLook(raw: string): Partial<TextLook> {
+  const attrs = attrMap(raw);
   const look: Partial<TextLook> = {};
   for (const key of Object.keys(LIMITS) as NumberKey[]) {
     const value = parseFloat(String(attrs.get(key) ?? ''));
@@ -64,29 +69,30 @@ export function readLook(attrs: Map<string, string | true>): Partial<TextLook> {
   if (typeof align === 'string' && ALIGNS.includes(align)) look.align = align as TextAlign;
   const color = attrs.get('color');
   if (typeof color === 'string' && (SWATCHES as readonly string[]).includes(color)) look.color = color as SwatchName;
+  // A plain color takes the place of layers from further up, and the other way round
+  const fills = attrList(raw, 'fill');
+  if (fills.length || look.color) look.fills = fills;
   return look;
 }
 
 /** The styles of a note. In narrow lines body text is not justified, unless the note says so. */
 export function styleSheet(styleLines: StyleLine[], isLoose = false): StyleSheet {
   const sheet = { ...DEFAULTS, body: { ...DEFAULTS.body, align: isLoose ? 'left' : DEFAULTS.body.align } } as StyleSheet;
-  for (const { style, attrs } of styleLines) sheet[style] = { ...sheet[style], ...readLook(attrMap(attrs)) };
+  for (const { style, attrs } of styleLines) sheet[style] = { ...sheet[style], ...readLook(attrs) };
   return sheet;
 }
 
 /** The look of one block: its style, then its own changes. */
 export function resolveText(sheet: StyleSheet, attrsLine: string): ResolvedText {
-  const { style, attrs } = parseTextLine(attrsLine);
-  const own = readLook(attrs);
+  const { style, attrs, raw } = parseTextLine(attrsLine);
+  const own = readLook(raw);
   const dropCap = attrs.get('dropcap');
-  const fill = attrs.get('fill');
   return {
     ...sheet[style ?? 'body'],
     ...own,
     style,
     italic: style === 'quote',
     dropCap: dropCap === undefined ? null : dropCap !== 'off',
-    fill: typeof fill === 'string' ? fill : null,
     own: new Set(Object.keys(own)),
   };
 }
@@ -108,6 +114,10 @@ const DAY: Record<Exclude<SwatchName, 'ink'>, string> = {
   rust: '#93361F',
   moss: '#48542A',
   paper: '#FFFBF3',
+  sand: '#E6CFA9',
+  rose: '#E3B7A4',
+  sage: '#BCC5A0',
+  sky: '#AFC3CB',
 };
 
 const NIGHT: typeof DAY = {
@@ -116,6 +126,10 @@ const NIGHT: typeof DAY = {
   rust: '#EB9A7E',
   moss: '#B4C488',
   paper: '#FFFBF3', // Meant for text on pictures, so it is light in both
+  sand: '#6B5638',
+  rose: '#6E4440',
+  sage: '#4A5738',
+  sky: '#34495C',
 };
 
 export function swatch(name: SwatchName, palette: SolarPalette): string {

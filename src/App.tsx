@@ -6,7 +6,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { BootChoreography } from './components/BootChoreography';
 import { TopBar } from './components/TopBar';
-import { Notice, PageEditor } from './components/PageEditor';
+import { PageEditor } from './components/PageEditor';
 import { WaterRippleCanvas, FloatingBuoy, DissolvingThought } from './components/WaterRippleCanvas';
 import { MeditationOverlay, MeditationMode } from './components/MeditationOverlay';
 import { getDocumentTitle } from './utils/markdownParser';
@@ -106,11 +106,11 @@ export default function App() {
   }, []);
 
   // 4. Short messages over the page
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
-  const showNotice = useCallback((text: string, place: Notice['place'] = 'bottom') => {
-    setNotice({ text, place });
+  const showNotice = useCallback((text: string) => {
+    setNotice(text);
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = window.setTimeout(() => setNotice(null), 1800);
   }, []);

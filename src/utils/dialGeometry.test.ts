@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DIAL_RADIUS, HUB_RADIUS, LABEL_RADIUS, dialShape, pointAt, turnDelta, wedgeAt, wedges } from './dialGeometry';
+import { DIAL_RADIUS, HUB_RADIUS, LABEL_RADIUS, dialShape, isInLane, pointAt, spacingLanes, turnDelta, wedgeAt, wedges } from './dialGeometry';
 
 const phone = { width: 390, height: 844 };
 
@@ -63,4 +63,37 @@ test('circling adds up past a whole turn, clockwise positive', () => {
   };
   assert.equal(total(15, 36), 540);
   assert.equal(total(-15, 36), -540);
+});
+
+const phonePoints = () => {
+  const points = [];
+  for (let x = 6; x <= 384; x += 9) for (let y = 50; y <= 780; y += 73) points.push({ x, y });
+  return points;
+};
+
+test('a straight slide to any wedge is never taken for spacing', () => {
+  for (const start of phonePoints()) {
+    const shape = dialShape(start.x, start.y, phone);
+    const lanes = spacingLanes(shape, 6, start);
+    wedges(shape.half, 6).forEach(({ start: from, end }, i) => {
+      const to = pointAt((from + end) / 2, LABEL_RADIUS);
+      const [dx, dy] = [shape.cx + to.x - start.x, shape.cy + to.y - start.y];
+      const bend = (degrees: number) => {
+        const angle = Math.atan2(dy, dx) + (degrees * Math.PI) / 180;
+        return isInLane(lanes, Math.cos(angle), Math.sin(angle));
+      };
+      for (const degrees of [0, -17, 17]) assert.ok(!bend(degrees), `wedge ${i} from ${start.x},${start.y}, ${degrees} degrees off`);
+    });
+  }
+});
+
+test('the spacing lane is about 12 degrees on a whole dial and outward only on a half dial', () => {
+  const lanesAt = (x: number) => spacingLanes(dialShape(x, 400, phone), 6, { x, y: 400 });
+  const whole = lanesAt(195);
+  assert.ok(Math.abs(whole.left - 12) < 0.01 && Math.abs(whole.right - 12) < 0.01);
+  const slide = (degrees: number) => isInLane(whole, Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180));
+  assert.deepEqual([0, 11.5, -11.5, 180, 168.5, 12.5, -12.5, 167.5].map(slide), [true, true, true, true, true, false, false, false]);
+  assert.deepEqual([lanesAt(60).right, lanesAt(340).left], [0, 0]);
+  assert.ok(lanesAt(60).left > 12 && lanesAt(340).right > 12);
+  assert.equal(isInLane(lanesAt(60), 80, 0), false, 'a level slide inward is a choice');
 });

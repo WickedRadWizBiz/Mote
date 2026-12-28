@@ -1,54 +1,59 @@
 /**
- * Working on a page with one hand: hold for the dial, tap to type or select, drag pictures,
- * and the sheets behind the bottom bar. SpatialCanvas draws the result.
+ * Working on a page with one hand: hold for the dial, tap to type or select, drag pictures and
+ * selected text, fill things, and the sheets behind the bottom bar. SpatialCanvas draws the result.
  */
 
 import React, { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { DialCommand, PageLook, TextChoice, fillText, placePatch, readPage } from '../utils/dialMenus';
+import { DialCommand, capital, dragSpacing, setTextFills, shiftAlign, spacingFor, textFills } from '../utils/dialMenus';
 import { patchPictureLine } from '../utils/directives';
 import { textOffset, visibleRange } from '../utils/editableText';
 import { vibrate } from '../utils/haptics';
 import { parseMoteMarkdown } from '../utils/markdownParser';
 import { changeEnd } from '../utils/noteHistory';
 import { NoteOp, joinNote, pageAttrs } from '../utils/noteModel';
-import { COLUMNS, ROW, placeFor, rectFor } from '../utils/pageGrid';
+import { COLUMNS, GAP, ROW } from '../utils/pageGrid';
 import { savePhoto } from '../utils/photoStore';
-import { Picture, readPicture } from '../utils/pictures';
+import { newShape, pickPage, placePatch, readPage, snapPatch } from '../utils/pictureMenus';
+import { Picture, ShapeName, readPicture } from '../utils/pictures';
 import { RippleSource } from '../utils/rippleMath';
 import { SolarPalette } from '../utils/solarMath';
 import { SWATCHES, isDarkPage, styleSheet, swatch } from '../utils/styles';
 import { NoteEditor } from '../utils/useNote';
 import { usePhotos } from '../utils/usePhotos';
-import { BottomSheet, SheetField } from './BottomSheet';
 import { Dial } from './Dial';
 import { beginEditing } from './EditableParagraph';
+import { FillPanel } from './FillPanel';
 import { MoteBar } from './MoteBar';
-import { AddSheet, PagesSheet, PictureSheet } from './Sheets';
+import { PageSheet, PictureUse, Sheet } from './PageSheet';
 import { SpatialCanvas } from './SpatialCanvas';
+import {
+  PageTarget,
+  TextTarget,
+  focusedTarget,
+  pictureChoiceOf,
+  selectionAt,
+  selectionTarget,
+  showChoice,
+  textAt,
+  textChoiceOf,
+  wordTarget,
+} from './pageTargets';
+import { useHints } from './useHints';
 import { HoldPress, useHold } from './useHold';
-import { DialTarget, focusedTarget, selectionTarget, usePageDial, wordTarget } from './usePageDial';
-import { GridGuide, anchorIdOf, gridAround, measureAnchors, usePictureDrag } from './usePictureDrag';
+import { useKeyboardInset } from './useKeyboardInset';
+import { DialTarget, usePageDial } from './usePageDial';
+import { GridGuide, anchorIdOf, guideAt, measureAnchors, usePictureDrag } from './usePictureDrag';
 import { usePullDown } from './usePullDown';
-import { selectionAt, textAt, useTextTaps } from './useTextTaps';
+import { TextDrag, useTextDrag } from './useTextDrag';
+import { useTextTaps } from './useTextTaps';
 
 const DOUBLE_TAP_MS = 350;
+const GUIDE_MS = 1200;
+const PANEL_ROOM = 24;
 const NARROW_PX = 480;
 const NARROW_COLUMN_PX = 300;
 const NEW_TEXT = 'Begin writing here';
-
-export interface Notice {
-  text: string;
-  place: 'top' | 'bottom';
-}
-
-type Sheet =
-  | { kind: 'add' }
-  | { kind: 'pages' }
-  | { kind: 'describe'; id: string }
-  | { kind: 'picture'; use: PictureUse; startsWithAddress?: boolean };
-
-type PictureUse = { to: 'add'; beforeId: string | null } | { to: 'swap'; id: string } | { to: 'fill'; choice: TextChoice };
 
 interface PageEditorProps {
   editor: NoteEditor;
@@ -59,9 +64,11 @@ interface PageEditorProps {
   foggedInkMode: boolean;
   isMeditationActive: boolean;
   onAddRipple: (ripple: RippleSource) => void;
-  notice: Notice | null;
-  onNotice: (text: string, place?: Notice['place']) => void;
+  notice: string | null;
+  onNotice: (text: string) => void;
 }
+
+const pagePatch = (key: 'columns' | 'guides', value: string): NoteOp[] => pickPage(key, value).ops ?? [];
 
 const isBeside = (picture: Picture) => picture.layer === 'text' && picture.wrap !== 'jump';
 
@@ -83,13 +90,6 @@ function loadSize(src: string): Promise<{ width: number; height: number }> {
   });
 }
 
-/** Marks the words that the dial is about, without touching the page or the phone's own selection. */
-function showChoice(range: Range | null): void {
-  if (!('highlights' in CSS)) return;
-  if (range) CSS.highlights.set('mote-choice', new Highlight(range));
-  else CSS.highlights.delete('mote-choice');
-}
-
 export const PageEditor: React.FC<PageEditorProps> = ({
   editor,
   palette,
@@ -106,17 +106,22 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [isRawEdit, setIsRawEdit] = useState(false);
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  const [selected, setSelected] = useState<{ id: string; isCropping: boolean } | null>(null);
+  const [selected, setSelected] = useState<{ id: string; isInside: boolean } | null>(null);
+  const [chosen, setChosen] = useState<TextTarget | null>(null); // Text that stays marked after the dial
+  const [filling, setFilling] = useState<PageTarget | null>(null);
   const [gridGuide, setGridGuide] = useState<GridGuide | null>(null);
   const [pageWidth, setPageWidth] = useState(0);
-  const lastTap = useRef({ id: '', at: 0 });
+  const lastTap = useRef({ id: '', count: 0, at: 0 });
+  const guideTimer = useRef(0);
+  const { hint, show: showHint } = useHints();
+  const keyboard = useKeyboardInset();
 
   // ------------------------------------------------------------------------------------- The note
 
   const { shown, note } = editor;
   const shownRaw = useMemo(() => joinNote(shown), [shown]);
   const parsedDoc = useMemo(() => parseMoteMarkdown(shownRaw), [shownRaw]);
-  const savedLines = useMemo(() => parseMoteMarkdown(editor.raw).styleLines, [editor.raw]);
+  const saved = useMemo(() => parseMoteMarkdown(editor.raw), [editor.raw]);
   const photos = usePhotos(shownRaw);
   const page = readPage(pageAttrs(parsedDoc.pageLines));
 
@@ -125,7 +130,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const columnWidth = pageWidth / (page.columns === '3' ? 3 : page.columns === '1' ? 1 : 2);
   const isLoose = pageWidth > 0 && ((hasBeside && pageWidth < NARROW_PX) || (page.columns !== '1' && columnWidth < NARROW_COLUMN_PX));
   const textStyles = useMemo(() => styleSheet(parsedDoc.styleLines, isLoose), [parsedDoc.styleLines, isLoose]);
-  const savedStyles = useMemo(() => styleSheet(savedLines, isLoose), [savedLines, isLoose]);
+  const savedStyles = useMemo(() => styleSheet(saved.styleLines, isLoose), [saved, isLoose]);
 
   const selectedId = selected && shown.blocks.some((b) => b.id === selected.id) ? selected.id : null;
 
@@ -167,98 +172,158 @@ export const PageEditor: React.FC<PageEditorProps> = ({
 
   // -------------------------------------------------------------------------------------- Pictures
 
-  const addPicture = async (beforeId: string | null, url: string, src: string) => {
-    const { width, height } = await loadSize(src);
-    const column = contentRef.current?.querySelector('.mote-text')?.getClientRects()[0]?.width ?? pageWidth - 2 * pageSide;
-    const rows = Math.min(24, Math.max(4, Math.round((column * height) / width / ROW)));
-    const line = patchPictureLine('![Picture](new)', placePatch({ col: 1, span: COLUMNS, rows, down: 0 }), { url });
+  const columnWidthNow = () => contentRef.current?.querySelector('.mote-text')?.getClientRects()[0]?.width ?? pageWidth - 2 * pageSide;
+
+  const insertPicture = (beforeId: string | null, line: string) => {
     const id = insert(beforeId, line);
     if (!id) return;
-    setSelected({ id, isCropping: false });
-    blockElement(id)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setSelected({ id, isInside: false });
+    blockElement(id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
 
-  const applyPicture = async (use: PictureUse, url: string, src: string) => {
-    if (use.to === 'add') return addPicture(use.beforeId, url, src);
-    if (use.to === 'fill') return void editor.apply([fillText(use.choice, url)]);
-    await loadSize(src);
-    const block = editor.note.blocks.find((b) => b.id === use.id);
-    if (block) editor.apply([{ type: 'text', id: use.id, text: patchPictureLine(block.text, { crop: null, zoom: null }, { url }) }]);
+  const addPicture = async (beforeId: string | null, url: string, src: string) => {
+    const { width, height } = await loadSize(src);
+    const rows = Math.min(24, Math.max(4, Math.round((columnWidthNow() * height) / width / ROW)));
+    insertPicture(beforeId, patchPictureLine('![Picture](new)', placePatch({ col: 1, span: COLUMNS, rows, down: 0 }), { url }));
   };
 
-  const chooseFile = async (use: PictureUse, file: File) => {
+  const addShape = (beforeId: string | null, shape: ShapeName) => {
     setSheet(null);
+    insertPicture(beforeId, newShape(shape, { width: columnWidthNow(), gap: GAP, row: ROW }));
+  };
+
+  /** Takes in a file or an address, and says so when there is no picture in it. */
+  const takeFile = async (file: File): Promise<string | null> => {
     const src = URL.createObjectURL(file);
     try {
       await loadSize(src);
-      await applyPicture(use, await savePhoto(file), src);
+      return await savePhoto(file);
     } catch {
       onNotice("This picture can't be opened");
+      return null;
     } finally {
       URL.revokeObjectURL(src);
     }
   };
-
-  const chooseAddress = async (use: PictureUse, url: string) => {
-    setSheet(null);
+  const takeAddress = async (url: string): Promise<string | null> => {
     try {
-      await applyPicture(use, url, photos.src(url) ?? url);
+      await loadSize(photos.src(url) ?? url);
+      return url;
     } catch {
       onNotice('No picture at this address');
+      return null;
     }
   };
 
-  const toggleSnap = (id: string) => {
-    const picture = pictureById(id);
-    const frame = contentRef.current?.querySelector<HTMLElement>(`[data-picture="${id}"]`);
-    if (!picture || !frame) return;
-    const isOn = !picture.snap;
-    const grid = gridAround(contentRef.current!, id);
-    const place = { ...picture, rows: picture.rows ?? Math.round(frame.offsetHeight / ROW) };
-    // Turned on again, the picture goes to the nearest place on the grid
-    patchPicture(id, { snap: isOn ? null : 'off', ...(isOn ? placePatch(placeFor(rectFor(place, grid), grid, true)) : {}) });
-    vibrate([12, 40, 12]);
-    onNotice(`Snap to grid: ${isOn ? 'on' : 'off'}`);
+  const applyPicture = async (use: PictureUse, file: File | null, taken: Promise<string | null>) => {
+    setSheet(null);
+    const url = await taken;
+    if (!url) return;
+    if (use.to === 'swap') {
+      const block = editor.note.blocks.find((b) => b.id === use.id);
+      if (block) editor.apply([{ type: 'text', id: use.id, text: patchPictureLine(block.text, { crop: null, zoom: null }, { url }) }]);
+      return;
+    }
+    const src = file ? URL.createObjectURL(file) : (photos.src(url) ?? url);
+    await addPicture(use.beforeId, url, src);
+    if (file) URL.revokeObjectURL(src);
   };
 
+  /** Shows where the grid is for a moment, or lets it fade when snapping goes off. */
+  const flashGrid = (id: string, isOn: boolean) => {
+    clearTimeout(guideTimer.current);
+    setGridGuide({ ...guideAt(contentRef.current!, note, id), isLeaving: !isOn });
+    guideTimer.current = window.setTimeout(() => setGridGuide(null), GUIDE_MS);
+  };
+
+  const toggleSnap = (id: string) => {
+    const choice = pictureChoiceOf(note, contentRef.current, id);
+    if (!choice) return;
+    patchPicture(id, snapPatch(choice));
+    vibrate([12, 40, 12]);
+    flashGrid(id, !choice.picture.snap);
+    onNotice(`Snap to grid: ${choice.picture.snap ? 'off' : 'on'}`);
+  };
+
+  /** Goes inside the frame. Nothing changes until the picture is moved. */
+  const goInside = (id: string) => {
+    if (!contentRef.current?.querySelector(`[data-picture="${id}"] img`)) return;
+    setSelected({ id, isInside: true });
+    showHint('inside');
+  };
+
+  /** One tap selects, two go inside the frame, three turn snapping on or off. */
   const tapPicture = (id: string) => {
     const now = performance.now();
-    const isDouble = lastTap.current.id === id && now - lastTap.current.at < DOUBLE_TAP_MS;
-    lastTap.current = { id: isDouble ? '' : id, at: now };
-    if (isDouble) toggleSnap(id);
-    setSelected({ id, isCropping: false });
+    const continues = lastTap.current.id === id && now - lastTap.current.at < DOUBLE_TAP_MS;
+    const count = continues ? lastTap.current.count + 1 : 1;
+    lastTap.current = { id: count === 3 ? '' : id, count, at: now };
+    if (count === 1) setSelected({ id, isInside: selected?.id === id && selected.isInside });
+    if (count === 2) goInside(id);
+    if (count < 3) return;
+    showHint(null);
+    setSelected({ id, isInside: false });
+    toggleSnap(id);
   };
 
-  const startCropping = (id: string) => {
-    const picture = pictureById(id);
-    const frame = contentRef.current?.querySelector<HTMLElement>(`[data-picture="${id}"]`);
-    const image = frame?.querySelector('img');
-    if (!picture || !frame || !image) return;
-    const isSameShape = Math.abs(image.naturalWidth / image.naturalHeight - frame.offsetWidth / frame.offsetHeight) < 0.03;
-    // Nothing is hidden yet, so there would be nothing to move
-    const needsZoom = isSameShape && picture.zoom === 1;
-    if (picture.fit === 'contain' || needsZoom) patchPicture(id, { fit: null, ...(needsZoom && { zoom: '1.3' }) });
-    setSelected({ id, isCropping: true });
-    onNotice('Drag to move the picture in its frame');
-  };
-
-  /** Arrow keys move the selected picture by one column or row. */
+  /** Arrow keys move the selected picture by one column or row, or the picture inside its frame. */
   const nudgePicture = (id: string, dx: number, dy: number) => {
     const picture = pictureById(id);
     if (!picture) return;
+    if (selected?.isInside) {
+      const crop = [picture.crop.x - dx * 5, picture.crop.y - dy * 5].map((value) => Math.min(100, Math.max(0, value)));
+      return void patchPicture(id, { crop: crop.join('/') });
+    }
     const rows = picture.rows ?? Math.round((blockElement(id)?.offsetHeight ?? 240) / ROW);
     const col = Math.min(COLUMNS + 1 - picture.span, Math.max(1, picture.col + dx));
     const down = anchorIdOf(note, id) ? Math.max(0, picture.down + dy) : 0;
     patchPicture(id, placePatch({ col, span: picture.span, rows, down }));
   };
 
+  // ------------------------------------------------------------------------------------------ Fill
+
+  const fillsOf = (target: PageTarget): string[] | null => {
+    if (target.kind === 'page') return readPage(pageAttrs(saved.pageLines)).fills;
+    if (target.kind === 'picture') return pictureById(target.id)?.fills ?? null;
+    const choice = textChoiceOf(note, savedStyles, target);
+    return choice && textFills(choice);
+  };
+
+  const fillOp = (target: PageTarget, values: string[]): NoteOp[] => {
+    if (target.kind === 'page') return [{ type: 'pageAttrs', section: 0, patch: { fill: values } }];
+    if (target.kind === 'picture') return [{ type: 'blockAttrs', id: target.id, patch: { fill: values } }];
+    const choice = textChoiceOf(editor.note, savedStyles, target);
+    return choice ? [setTextFills(choice, values)] : [];
+  };
+
+  const filled = filling && fillsOf(filling);
+  const fillSubject = filling?.kind === 'picture' ? (pictureById(filling.id)?.shape ? 'shape' : 'picture') : (filling?.kind ?? 'page');
+
+  /** Pictures already in the note, to fill something else with. */
+  const notePictures = () => {
+    const placed = note.blocks.flatMap((b) => (b.kind === 'picture' ? [readPicture(b.text)!] : [])).filter(({ shape }) => !shape);
+    const all = [...parsedDoc.backdropAssets, ...parsedDoc.depthSplitAssets, ...placed].map(({ url, alt }) => ({ url, alt }));
+    return [...new Map(all.map((picture) => [picture.url, picture])).values()].filter(({ url }) => photos.src(url));
+  };
+
+  // What is being filled must not be under the panel
+  useLayoutEffect(() => {
+    if (!filling || filling.kind === 'page') return;
+    const panel = document.querySelector('.fill-panel')?.getBoundingClientRect();
+    const box = blockElement(filling.id)?.getBoundingClientRect();
+    const hidden = panel && box ? Math.min(box.bottom - panel.top + PANEL_ROOM, box.top - 80) : 0;
+    if (hidden > 0) scrollerRef.current?.scrollBy({ top: hidden, behavior: 'smooth' });
+  }, [filling]);
+
   // ------------------------------------------------------------------------------------------ Dial
 
-  const runCommand = (command: DialCommand, target: DialTarget, choice: TextChoice | null) => {
-    if (command === 'add-picture') setSheet({ kind: 'picture', use: { to: 'add', beforeId: placeAt(target.y) } });
-    if (command === 'fill' && choice) setSheet({ kind: 'picture', use: { to: 'fill', choice } });
+  const runCommand = (command: DialCommand, target: DialTarget) => {
+    if (command === 'fill') return setFilling(target);
+    if (command === 'add-picture') return setSheet({ kind: 'picture', use: { to: 'add', beforeId: placeAt(target.y) } });
+    if (command.startsWith('add-')) return addShape(placeAt(target.y), command.slice(4) as ShapeName);
     if (target.kind !== 'picture') return;
-    if (command === 'move-inside') startCropping(target.id);
+    if (command === 'inside') goInside(target.id);
+    if (command === 'snap') toggleSnap(target.id);
     if (command === 'describe') setSheet({ kind: 'describe', id: target.id });
     if (command === 'from-phone') setSheet({ kind: 'picture', use: { to: 'swap', id: target.id } });
     if (command === 'from-address') setSheet({ kind: 'picture', use: { to: 'swap', id: target.id }, startsWithAddress: true });
@@ -280,7 +345,9 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const openDial = (target: DialTarget) => {
     vibrate(14);
     returnFocus.current = null;
-    setSelected(target.kind === 'picture' ? { id: target.id, isCropping: false } : null);
+    showHint(null);
+    setChosen(null);
+    setSelected(target.kind === 'picture' ? { id: target.id, isInside: false } : null);
     dial.open(target);
   };
 
@@ -292,6 +359,13 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     else back?.el.focus();
   };
 
+  /** Closes the dial and leaves the text marked, so that it can be dragged right away. */
+  const keepChosen = () => {
+    const { target } = dial;
+    if (target?.kind === 'text' && !target.isFromKeyboard) setChosen(target.scope === 'all' ? { ...target, scope: 'paragraph' } : target);
+    closeDial();
+  };
+
   const pickOnDial = (item: string, option?: string) => {
     const result = dial.pick(item, option);
     if (result === 'command') returnFocus.current = null;
@@ -299,7 +373,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   };
 
   const canHold = ({ x, y, target }: HoldPress) => {
-    if (isRawEdit || target.closest('button, input, textarea, [data-no-hold]')) return false;
+    if (isRawEdit || filling || target.closest('button, input, textarea, [data-no-hold]')) return false;
     const text = textAt(target);
     // While typing, a hold is the phone's own: select, copy, paste
     return !text?.isContentEditable || selectionAt(text, x, y) !== null;
@@ -310,20 +384,42 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     onHold: ({ x, y, target }) => openDial({ ...targetAt(target, x, y), x, y, isHeld: true }),
   });
 
-  useTextTaps(scrollerRef, { isHeld, onSelected: (what) => onNotice(what, 'top') });
+  useTextTaps(scrollerRef, {
+    isHeld,
+    onStep: (step) => {
+      setChosen(null);
+      showHint(step === 'paragraph' ? null : step);
+    },
+  });
   usePullDown(scrollerRef, contentRef, isHeld);
+
+  const resolveDrag = (drag: TextDrag): { label: string; ops: NoteOp[] } | null => {
+    const target = drag.kind === 'spacing' ? drag.target : { kind: 'text' as const, id: drag.id, scope: 'paragraph' as const, start: 0, end: 0 };
+    const choice = textChoiceOf(note, savedStyles, target);
+    if (!choice) return null;
+    if (drag.kind === 'align') {
+      const { align, ops } = shiftAlign(choice, drag.steps);
+      return { label: capital(align), ops };
+    }
+    const key = spacingFor(choice, drag.axis);
+    return key && dragSpacing(choice, key, drag.distance);
+  };
+  const textDrag = useTextDrag(scrollerRef, { isHeld, resolve: resolveDrag, onPreview: editor.preview, onCommit: (ops) => editor.apply(ops) });
   const wasDragged = usePictureDrag(scrollerRef, contentRef, {
     note,
-    croppingId: selected?.isCropping ? selectedId : null,
+    insideId: selected?.isInside ? selectedId : null,
     isHeld,
     onPreview: editor.preview,
     onCommit: (ops) => editor.apply(ops),
-    onGuide: setGridGuide,
+    onGuide: (guide) => {
+      clearTimeout(guideTimer.current);
+      setGridGuide(guide);
+    },
   });
 
   // Follows the words while their size changes under the dial
   useLayoutEffect(() => {
-    const target = dial.target?.kind === 'text' ? dial.target : null;
+    const target = dial.target?.kind === 'text' ? dial.target : chosen;
     const el = target && blockElement(target.id);
     showChoice(target && el ? visibleRange(el, target.start, Math.max(target.end, target.start + 1)) : null);
   });
@@ -333,8 +429,16 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const onClick = useEffectEvent((e: MouseEvent) => {
     if (isHeld() || wasDragged() || (e.target as HTMLElement).closest('button')) return;
     const id = pictureAt(e.target);
-    if (id && !(selected?.isCropping && selected.id === id)) tapPicture(id);
+    if (!textAt(e.target)) setChosen(null);
+    if (id) tapPicture(id);
     else setSelected(null);
+  });
+
+  /** With the fill panel open, a tap on the page only closes it. */
+  const onClickFirst = useEffectEvent((e: MouseEvent) => {
+    if (!filling || wasDragged()) return;
+    e.stopPropagation();
+    setFilling(null);
   });
 
   const onContextMenu = useEffectEvent((e: PointerEvent) => {
@@ -369,14 +473,17 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   useEffect(() => {
     const el = scrollerRef.current!;
     const click = (e: MouseEvent) => onClick(e);
+    const clickFirst = (e: MouseEvent) => onClickFirst(e);
     const contextMenu = (e: MouseEvent) => onContextMenu(e as PointerEvent);
     const beforeInput = (e: InputEvent) => onBeforeInput(e);
     const key = (e: KeyboardEvent) => onWindowKey(e);
+    el.addEventListener('click', clickFirst, true);
     el.addEventListener('click', click);
     el.addEventListener('contextmenu', contextMenu);
     el.addEventListener('beforeinput', beforeInput);
     window.addEventListener('keydown', key);
     return () => {
+      el.removeEventListener('click', clickFirst, true);
       el.removeEventListener('click', click);
       el.removeEventListener('contextmenu', contextMenu);
       el.removeEventListener('beforeinput', beforeInput);
@@ -409,7 +516,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
       if (target.closest('textarea, button')) return;
       openDialFromKeyboard(target);
     } else if (id && (e.key === 'Enter' || e.key === ' ')) {
-      setSelected(selectedId === id ? null : { id, isCropping: false });
+      setSelected(selectedId === id ? null : { id, isInside: false });
     } else if (id && arrow && selectedId === id) {
       nudgePicture(id, arrow[0], arrow[1]);
     } else if (e.key === 'Escape' && selected) {
@@ -434,7 +541,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     });
   };
 
-  // ---------------------------------------------------------------------------------------- Sheets
+  // -------------------------------------------------------------------------------- Bars and sheets
 
   const addText = () => {
     const beforeId = placeInView();
@@ -445,80 +552,17 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     el.scrollIntoView({ block: 'center' });
   };
 
-  const addMask = (type: 'clip' | 'punch', words: string) => {
+  /** Large words and the title stand at the top of the page. */
+  const replaceAndShowTop = (raw: string) => {
     setSheet(null);
-    editor.replace(`${editor.raw}\n/${type} ${words || (type === 'clip' ? 'NEW PERSPECTIVE' : 'SILENT MONOLITH')}\n`);
+    editor.replace(raw);
     scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
-
-  const titleLine = editor.raw.split('\n').findIndex((line) => line.trim().startsWith('# '));
-  const isTitleShown = note.blocks.some((block) => block.attrsLine && /^\s*# /.test(block.text));
-
-  const showTitle = () => {
-    setSheet(null);
-    const lines = editor.raw.split('\n');
-    lines.splice(titleLine, 0, '/text headline');
-    editor.replace(lines.join('\n'));
-    scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const changePage = (key: keyof PageLook, value: string) =>
-    editor.apply([{ type: 'pageAttrs', section: 0, patch: { [key]: value === '1' || value === 'off' ? null : value } }]);
 
   const changeDescription = (id: string, alt: string) => {
     setSheet(null);
     const block = note.blocks.find((b) => b.id === id);
     if (block) editor.apply([{ type: 'text', id, text: patchPictureLine(block.text, {}, { alt }) }]);
-  };
-
-  const notePictures = () => {
-    const urls = [parsedDoc.backdropAssets, parsedDoc.depthSplitAssets].flat().map(({ url, alt }) => ({ url, alt }));
-    const placed = note.blocks.flatMap((b) => (b.kind === 'picture' ? [readPicture(b.text)!] : [])).map(({ url, alt }) => ({ url, alt }));
-    const unique = new Map([...urls, ...placed].map((picture) => [picture.url, picture]));
-    return [...unique.values()].flatMap(({ url, alt }) => {
-      const src = photos.src(url);
-      return src ? [{ url, alt, src }] : [];
-    });
-  };
-
-  const renderSheet = () => {
-    const close = () => setSheet(null);
-    switch (sheet?.kind) {
-      case 'add':
-        return (
-          <AddSheet
-            canShowTitle={titleLine !== -1 && !isTitleShown}
-            onPicture={() => setSheet({ kind: 'picture', use: { to: 'add', beforeId: placeInView() } })}
-            onText={addText}
-            onMask={addMask}
-            onShowTitle={showTitle}
-            onClose={close}
-          />
-        );
-      case 'pages':
-        return <PagesSheet page={page} onChange={changePage} onClose={close} />;
-      case 'describe':
-        return (
-          <BottomSheet title="Describe the picture" onClose={close}>
-            <SheetField label="Description" action="Save" initial={pictureById(sheet.id)?.alt} canBeEmpty onDone={(alt) => changeDescription(sheet.id, alt)} />
-          </BottomSheet>
-        );
-      case 'picture': {
-        const { use } = sheet;
-        return (
-          <PictureSheet
-            title={use.to === 'add' ? 'Add a picture' : use.to === 'swap' ? 'Choose a picture' : 'Fill the letters with'}
-            startsWithAddress={sheet.startsWithAddress}
-            suggestions={use.to === 'fill' ? notePictures() : []}
-            onFile={(file) => chooseFile(use, file)}
-            onAddress={(url) => chooseAddress(use, url)}
-            onClose={close}
-          />
-        );
-      }
-      default:
-        return null;
-    }
   };
 
   // ------------------------------------------------------------------------------------------ View
@@ -527,11 +571,12 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     ...Object.fromEntries(SWATCHES.map((name) => [`--swatch-${name}`, swatch(name, palette)])),
     ...photos.cssVariables,
     '--page': palette.canvasBg,
+    '--keyboard': `${keyboard}px`,
     '--drop-cap-color': palette.mode === 'night' ? '#A2B1C6' : '#996C42',
   } as React.CSSProperties;
 
   return (
-    <div className="contents" data-theme={isDarkPage(palette) ? 'night' : 'day'} style={variables}>
+    <div className="contents" data-filling={filling ? '' : undefined} data-theme={isDarkPage(palette) ? 'night' : 'day'} style={variables}>
       <SpatialCanvas
         scrollerRef={scrollerRef}
         contentRef={contentRef}
@@ -550,10 +595,11 @@ export const PageEditor: React.FC<PageEditorProps> = ({
         isMeditationActive={isMeditationActive}
         pageSide={pageSide}
         selectedId={selectedId}
-        isCropping={selected?.isCropping ?? false}
+        isInside={selected?.isInside ?? false}
         gridGuide={gridGuide}
         onToggleRawEdit={() => {
           setSelected(null);
+          setChosen(null);
           setIsRawEdit(!isRawEdit);
         }}
         onChangeRawText={(text) => {
@@ -567,9 +613,14 @@ export const PageEditor: React.FC<PageEditorProps> = ({
         onPointerDown={handlePointerDown}
       />
 
-      {notice && (
-        <div role="status" aria-live="polite" className="mote-notice" data-place={notice.place}>
-          {notice.text}
+      {(notice ?? hint) && (
+        <div key={notice ?? hint} role="status" aria-live="polite" className="mote-notice">
+          {notice ?? hint}
+        </div>
+      )}
+      {textDrag && (
+        <div aria-live="polite" className="dial-pill drag-pill" style={{ left: Math.min(pageWidth - 90, Math.max(90, textDrag.x)), top: Math.max(8, textDrag.y - 88) }}>
+          {textDrag.text}
         </div>
       )}
 
@@ -584,7 +635,39 @@ export const PageEditor: React.FC<PageEditorProps> = ({
         onAdd={() => setSheet({ kind: 'add' })}
       />
 
-      {renderSheet()}
+      {sheet && (
+        <PageSheet
+          sheet={sheet}
+          page={page}
+          description={sheet.kind === 'describe' ? (pictureById(sheet.id)?.alt ?? '') : ''}
+          raw={editor.raw}
+          blocks={note.blocks}
+          onSheet={setSheet}
+          onAddPicture={() => setSheet({ kind: 'picture', use: { to: 'add', beforeId: placeInView() } })}
+          onAddText={addText}
+          onAddShape={(shape) => addShape(placeInView(), shape)}
+          onReplace={replaceAndShowTop}
+          onChangePage={(key, value) => editor.apply(pagePatch(key, value))}
+          onDescribe={changeDescription}
+          onFile={(use, file) => applyPicture(use, file, takeFile(file))}
+          onAddress={(use, url) => applyPicture(use, null, takeAddress(url))}
+        />
+      )}
+
+      {filling && filled && (
+        <FillPanel
+          key={filling.kind === 'page' ? 'page' : filling.id}
+          subject={fillSubject}
+          name={filling.kind === 'text' ? 'Text' : filling.kind === 'page' ? 'Page' : pictureById(filling.id)!.alt || 'Picture'}
+          values={filled}
+          pictures={notePictures()}
+          onPreview={(values) => editor.preview(values && fillOp(filling, values))}
+          onCommit={(values) => editor.apply(fillOp(filling, values))}
+          onFile={takeFile}
+          onAddress={takeAddress}
+          onClose={() => setFilling(null)}
+        />
+      )}
 
       {dial.target && dial.menu && (
         <Dial
@@ -597,8 +680,12 @@ export const PageEditor: React.FC<PageEditorProps> = ({
           onPick={pickOnDial}
           onLive={dial.live}
           onLiveEnd={dial.liveEnd}
-          onWiden={dial.widen}
-          onClose={closeDial}
+          onSpacing={dial.spacing}
+          onSpacingEnd={(distance, isDone) => {
+            dial.spacingEnd(distance, isDone);
+            keepChosen();
+          }}
+          onClose={keepChosen}
         />
       )}
     </div>

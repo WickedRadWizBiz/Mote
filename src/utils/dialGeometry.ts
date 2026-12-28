@@ -8,6 +8,9 @@ export const LABEL_RADIUS = 95;
 const MARGIN = 8;
 const PILL_ROOM = 56; // Kept free above the dial for the name of the choice
 const HALF_OVERLAP = 12; // Degrees that a half dial reaches past the vertical, so its end labels fit
+const LANE = 30; // Degrees around the horizontal, at most, in which a slide changes the spacing
+const MIN_LANE = 8;
+const WEDGE_ROOM = 18; // Degrees kept free of the lane around the way to each wedge
 const EDGE_SLACK = 13; // Degrees past the ends of a half dial that still count
 
 export interface DialShape {
@@ -75,4 +78,32 @@ export function turnDelta(prev: { x: number; y: number }, next: { x: number; y: 
 export function pointAt(angle: number, radius: number): { x: number; y: number } {
   const rad = (angle * Math.PI) / 180;
   return { x: Math.sin(rad) * radius, y: -Math.cos(rad) * radius };
+}
+
+export interface Lanes {
+  left: number; // Half the width in degrees, 0 where sideways slides pick a wedge
+  right: number;
+}
+
+/**
+ * Where a first slide from the start point means spacing instead of a choice: sideways, as far as the
+ * ways to the wedges leave room. On a whole dial that is the seam between two wedges, on a half dial
+ * only the side without wedges.
+ */
+export function spacingLanes(shape: DialShape, count: number, start: { x: number; y: number }): Lanes {
+  const ways = wedges(shape.half, count).map((wedge) => {
+    const label = pointAt((wedge.start + wedge.end) / 2, LABEL_RADIUS);
+    return angleAt({ ...shape, cx: start.x, cy: start.y }, shape.cx + label.x, shape.cy + label.y);
+  });
+  const room = (side: number) => {
+    const width = Math.min(LANE, ...ways.map((way) => Math.abs(turn(side, way)) - WEDGE_ROOM));
+    return width < MIN_LANE ? 0 : width;
+  };
+  return { left: room(270), right: room(90) };
+}
+
+/** Whether a slide from the start point runs along one of the lanes. */
+export function isInLane(lanes: Lanes, dx: number, dy: number): boolean {
+  const fromLevel = (Math.atan2(Math.abs(dy), Math.abs(dx)) * 180) / Math.PI;
+  return dx !== 0 && fromLevel < (dx < 0 ? lanes.left : lanes.right);
 }
