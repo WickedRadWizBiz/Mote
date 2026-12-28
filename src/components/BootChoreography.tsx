@@ -170,10 +170,11 @@ export const BootChoreography: React.FC<BootChoreographyProps> = ({
   return (
     <div
       ref={overlayRef}
-      role="img"
-      aria-label="Mote. Opening animation, tap to skip"
+      role="button"
+      tabIndex={0}
+      aria-label="Skip the opening"
       onClick={() => { skipRef.current = true; }}
-      className="fixed inset-0 z-[100] cursor-pointer select-none overflow-hidden"
+      className="fixed inset-0 z-[100] cursor-pointer select-none overflow-hidden outline-none"
     >
       <canvas ref={canvasRef} className="block w-full h-full bg-black" />
     </div>
