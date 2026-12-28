@@ -409,9 +409,9 @@ Pure computational logic is decoupled from React components for deterministic un
 
 ## 13. Verification, Automated Test Suite & Known Hardening Items
 
-### Automated Unit Test Coverage (19/19 Passing)
+### Automated Unit Test Coverage (20/20 Passing)
 Run via `npx --yes tsx --test src/utils/*.test.ts src/audio/*.test.ts`:
-- **Solar Math (`6 tests`)**: Published sunrise/sunset times for five cities, a June day in San Francisco, time zone to coordinates, noon/midnight elevation bounds, phase threshold mapping, Daylight/Night/Dynamic pigment specs.
+- **Solar Math (`7 tests`)**: Published sunrise/sunset times for five cities, a June day in San Francisco, time zone to coordinates, independence from the device clock zone, noon/midnight elevation bounds, phase threshold mapping, Daylight/Night/Dynamic pigment specs.
 - **Ripple Physics (`4 tests`)**: Active typing suppression, radial outward swell displacement, inner-zone micro-tracking boost, expired ripple pruning.
 - **Markdown & Z-Axis Parser (`3 tests`)**: `Z -1` backdrop shorthand (`bleed`, `dim`, `blur`, `blend`), `Z +0.5` depth cutout & `Z +1` overlay parsing, slash command extraction (`/scrim`, `/blend`, `/clip`).
 - **Audio Scales & Keystrokes (`3 tests`)**: `A4 = 440Hz` / `C4 ≈ 262Hz` accuracy, Daylight/Night LPF & scale specs, vowel vs. consonant vs. punctuation acoustic classification.

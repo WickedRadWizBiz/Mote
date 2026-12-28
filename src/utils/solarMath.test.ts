@@ -98,3 +98,19 @@ test('device location comes from its time zone', () => {
   const standardOffset = Math.max(new Date(2026, 0, 1).getTimezoneOffset(), new Date(2026, 6, 1).getTimezoneOffset());
   assert.equal(getDeviceCoordinates('Etc/Unknown', now).longitude, -standardOffset / 4);
 });
+
+test('sun position does not depend on the device clock setting', () => {
+  // On a UTC machine, mixing up local time and UTC goes unnoticed, so set other zones explicitly.
+  const originalZone = process.env.TZ;
+  const noon = new Date('2026-06-21T12:00:00-07:00');
+  try {
+    for (const zone of ['UTC', 'America/Los_Angeles', 'Asia/Kolkata']) {
+      process.env.TZ = zone;
+      const angle = calculateSolarAngle(noon, { latitude: 37.77, longitude: -122.42 });
+      assert.equal(getSolarPhase(angle), 'daylight', `device set to ${zone}: got ${angle.toFixed(1)} degrees`);
+    }
+  } finally {
+    if (originalZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalZone;
+  }
+});
