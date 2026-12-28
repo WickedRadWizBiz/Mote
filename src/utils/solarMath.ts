@@ -36,6 +36,7 @@ const RAD = Math.PI / 180;
  * Estimates where the device is from its time zone, without asking for location permission.
  * Accurate to the zone's reference city, so the sun can be off by up to an hour or so
  * at the far edges of a wide zone.
+ * `timeZone` must be the device's own zone: the fallback reads the device's UTC offset.
  */
 export function getDeviceCoordinates(
   timeZone: string | undefined = Intl.DateTimeFormat().resolvedOptions().timeZone,

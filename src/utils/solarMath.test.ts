@@ -95,6 +95,11 @@ test('device location comes from its time zone', () => {
   assert.deepEqual(getDeviceCoordinates('Australia/Victoria'), getDeviceCoordinates('Australia/Melbourne'));
   assert.deepEqual(getDeviceCoordinates('Asia/Calcutta'), getDeviceCoordinates('Asia/Kolkata'));
 
+  // Zones merged into another keep their own city
+  assert.deepEqual(getDeviceCoordinates('America/Montreal'), { latitude: 45.5, longitude: -73.6 });
+  assert.deepEqual(getDeviceCoordinates('America/Yellowknife'), { latitude: 62.5, longitude: -114.4 });
+  assert.deepEqual(getDeviceCoordinates('Asia/Kashgar'), { latitude: 39.5, longitude: 76 });
+
   // A zone with no city falls back to the UTC offset: 15 degrees of longitude per hour
   const now = new Date('2026-06-21T12:00:00Z');
   const standardOffset = Math.max(new Date(2026, 0, 1).getTimezoneOffset(), new Date(2026, 6, 1).getTimezoneOffset());
