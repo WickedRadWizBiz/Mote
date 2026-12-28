@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseImageDirective, parseMoteMarkdown } from './markdownParser';
+import { parseImageDirective, parseMoteMarkdown, getDocumentTitle } from './markdownParser';
 
 test('parseImageDirective recognizes backdrop shorthand Z -1', () => {
   const line = '![hero landscape :: under, bleed, dim:40, blur:8, blend:diff](https://images.unsplash.com/photo-1)';
@@ -46,4 +46,14 @@ The morning sun creeps over the basalt ledge.
   assert.equal(parsed.clippedSections.length, 1);
   assert.equal(parsed.clippedSections[0].text, 'SILENCE');
   assert.equal(parsed.clippedSections[0].mode, 'clip');
+});
+
+test('getDocumentTitle follows the first # heading and strips bold markers', () => {
+  assert.equal(getDocumentTitle('/scrim top\n# A **Bold** __Title__\n# Second'), 'A Bold Title');
+  assert.equal(getDocumentTitle('# snake__case__name'), 'snake__case__name');
+});
+
+test('getDocumentTitle falls back without a # heading', () => {
+  assert.equal(getDocumentTitle('## Only a subheading\ntext'), 'Untitled Mote');
+  assert.equal(getDocumentTitle(''), 'Untitled Mote');
 });

@@ -4,6 +4,8 @@
  * and InDesign column layout threading.
  */
 
+import { parseInline } from './inlineMarkdown';
+
 export type ZPlane = -1 | 0 | 0.5 | 1;
 
 export interface LayerAsset {
@@ -102,6 +104,17 @@ export function parseImageDirective(line: string): LayerAsset | null {
   };
 }
 
+const DEFAULT_TITLE = 'Untitled Mote';
+
+/**
+ * Title shown in the document list: the first `# ` heading without its bold markers.
+ */
+export function getDocumentTitle(raw: string): string {
+  return parseInline(parseMoteMarkdown(raw).title)
+    .map((segment) => segment.text)
+    .join('');
+}
+
 /**
  * Parses raw markdown document content and isolates Z-axis planes & directives.
  */
@@ -115,14 +128,14 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
 
   let activeScrim: ParsedDocument['activeScrim'] = 'none';
   let activeBlend: ParsedDocument['activeBlend'] = 'normal';
-  let title = 'Untitled Mote';
+  let title = DEFAULT_TITLE;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
 
     // Title detection
-    if (trimmed.startsWith('# ') && title === 'Untitled Mote') {
+    if (trimmed.startsWith('# ') && title === DEFAULT_TITLE) {
       title = trimmed.replace('# ', '').trim();
       continue;
     }
