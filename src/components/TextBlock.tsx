@@ -1,0 +1,64 @@
+/** One paragraph of the page in its style. */
+
+import React from 'react';
+import { StyleName } from '../utils/directives';
+import { ResolvedText } from '../utils/styles';
+import { cssImage } from '../utils/usePhotos';
+import { EditableParagraph } from './EditableParagraph';
+
+interface TextBlockProps {
+  id: string;
+  text: string;
+  look: ResolvedText;
+  hasDropCap: boolean;
+  isLoose: boolean; // Narrow lines: break long words
+  isFogged: boolean;
+  drift: { dx: number; dy: number; trackingBoost: number };
+  onTextChange: (id: string, text: string) => void;
+  onDone: (id: string) => void;
+}
+
+const DROP_CAP =
+  'first-letter:float-left first-letter:font-serif first-letter:text-[2.526em] first-letter:leading-none first-letter:pr-3 first-letter:pt-1 first-letter:font-normal first-letter:text-(--drop-cap-color)';
+
+/** Space below a styled block. Lines that belong together stand closer. */
+const SPACE_BELOW: Record<StyleName, number> = { headline: 12, byline: 22, intro: 22, body: 24, quote: 30, caption: 24 };
+
+/** A heading line inside a styled block takes the block's look instead of its own. */
+function headingVariables(look: ResolvedText): Record<string, string> {
+  const variables: Record<string, string> = {};
+  if (look.style || look.own.has('size')) variables['--heading-size'] = '1em';
+  if (look.style || look.own.has('weight')) variables['--heading-weight'] = String(look.weight);
+  if (look.style || look.own.has('lines')) variables['--heading-lines'] = String(look.lines);
+  if (look.style || look.own.has('align')) variables['--heading-align'] = look.align;
+  return variables;
+}
+
+export const TextBlock: React.FC<TextBlockProps> = ({ id, text, look, hasDropCap, isLoose, isFogged, drift, onTextChange, onDone }) => {
+  const isMoving = drift.dx !== 0 || drift.dy !== 0;
+  return (
+    <EditableParagraph
+      data-block={id}
+      text={text}
+      onTextChange={(next) => onTextChange(id, next)}
+      onDone={() => onDone(id)}
+      className={`transition-transform duration-100 ease-out outline-none cursor-text ${isFogged ? 'opacity-20' : 'opacity-100'} ${
+        look.fill ? 'mote-fill' : ''
+      } ${hasDropCap ? DROP_CAP : ''}`}
+      style={{
+        ...headingVariables(look),
+        fontSize: `${look.size}px`,
+        lineHeight: look.lines,
+        letterSpacing: `${look.letters + drift.trackingBoost}em`,
+        fontWeight: look.weight,
+        fontStyle: look.italic ? 'italic' : undefined,
+        textAlign: look.align,
+        hyphens: isLoose && look.style !== 'headline' ? 'auto' : undefined,
+        color: look.color === 'ink' ? undefined : `var(--swatch-${look.color})`,
+        backgroundImage: look.fill ? cssImage(look.fill) : undefined,
+        marginBottom: look.style ? SPACE_BELOW[look.style] : undefined,
+        transform: isMoving ? `translate3d(${drift.dx}px, ${drift.dy}px, 0)` : undefined,
+      }}
+    />
+  );
+};

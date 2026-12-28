@@ -6,11 +6,13 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { BootChoreography } from './components/BootChoreography';
 import { TopBar } from './components/TopBar';
-import { MoteBar, ColumnMode, BaselineGrid, TypographySettings } from './components/MoteBar';
-import { SpatialCanvas } from './components/SpatialCanvas';
+import { Notice, PageEditor } from './components/PageEditor';
 import { WaterRippleCanvas, FloatingBuoy, DissolvingThought } from './components/WaterRippleCanvas';
 import { MeditationOverlay, MeditationMode } from './components/MeditationOverlay';
-import { parseMoteMarkdown, getDocumentTitle, ZPlane } from './utils/markdownParser';
+import { getDocumentTitle } from './utils/markdownParser';
+import { collectUnused } from './utils/photoStore';
+import { photoIdsIn } from './utils/pictures';
+import { useNote } from './utils/useNote';
 import {
   AtmosphericMode,
   calculateSolarAngle,
@@ -80,7 +82,8 @@ export default function App() {
     return documents.find((d) => d.id === currentDocId) || documents[0];
   }, [documents, currentDocId]);
 
-  const [rawText, setRawText] = useState<string>(currentDoc.content);
+  const editor = useNote(currentDoc.content);
+  const rawText = editor.raw;
 
   // Autosave to localStorage
   useEffect(() => {
@@ -97,22 +100,20 @@ export default function App() {
     }
   }, [rawText, currentDoc.id]);
 
-  // Parsed markdown representation
-  const parsedDoc = useMemo(() => {
-    return parseMoteMarkdown(rawText);
-  }, [rawText]);
+  // Pictures that no note uses anymore. Skipped when the notes themselves could not be read.
+  useEffect(() => {
+    if (documents !== SAMPLE_DOCUMENTS) collectUnused(documents.map((doc) => doc.content)).catch(() => {});
+  }, []);
 
-  // 4. Mote Bar & Layout States
-  const [activeZPlane, setActiveZPlane] = useState<ZPlane>(0);
-  const [columnMode, setColumnMode] = useState<ColumnMode>('1-col');
-  const [baselineGrid, setBaselineGrid] = useState<BaselineGrid>('off');
-  const [typography, setTypography] = useState<TypographySettings>({
-    tracking: 0.02,
-    leading: 1.65,
-    weight: 400,
-    fontSize: 19,
-    dropCap: true,
-  });
+  // 4. Short messages over the page
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  const showNotice = useCallback((text: string, place: Notice['place'] = 'bottom') => {
+    setNotice({ text, place });
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), 1800);
+  }, []);
 
   // Mobile frame simulator toggle
   const [isMobileFrame, setIsMobileFrame] = useState(false);
@@ -188,7 +189,7 @@ export default function App() {
   // Id and text change together, so one document's text is never saved into another
   const openDoc = (doc: DocumentData) => {
     setCurrentDocId(doc.id);
-    setRawText(doc.content);
+    editor.open(doc.content);
   };
 
   const handleSelectDoc = (id: string) => {
@@ -232,15 +233,10 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${parsedDoc.title.replace(/[^a-zA-Z0-9_-]/g, '_') || 'mote'}.${ext}`;
+    a.download = `${getDocumentTitle(rawText).replace(/[^a-zA-Z0-9_-]/g, '_') || 'mote'}.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
-  };
-
-  // Slash mask insert shortcuts
-  const handleInsertMask = (type: 'clip' | 'punch') => {
-    const directive = type === 'clip' ? '\n/clip NEW PERSPECTIVE\n' : '\n/punch SILENT MONOLITH\n';
-    setRawText((prev) => prev + directive);
+    if (photoIdsIn(rawText).length > 0) showNotice('Photos stay on this device');
   };
 
   // 8. Idle Lifecycle (PRD Section 3)
@@ -354,46 +350,28 @@ export default function App() {
             dissolvingThoughts={dissolvingThoughts}
           />
 
-          {/* Z-Axis Spatial Canvas (4 Depth Planes, Threaded Columns, Surface Tension) */}
-          <SpatialCanvas
-            parsedDoc={parsedDoc}
-            rawText={rawText}
-            onChangeRawText={setRawText}
+          {/* The page: Z-axis canvas, dial, pictures and the bottom bar */}
+          <PageEditor
+            editor={editor}
             palette={palette}
-            activeZPlane={activeZPlane}
-            columnMode={columnMode}
-            baselineGrid={baselineGrid}
-            typography={typography}
             ripples={ripples}
             isTyping={isTyping}
             onKeystroke={handleKeystroke}
             foggedInkMode={meditationMode === 'drift'}
             isMeditationActive={meditationMode !== 'off'}
             onAddRipple={handleAddRipple}
+            notice={notice}
+            onNotice={showNotice}
           />
 
           {/* Idle 2:00 - 3:00 Breathing Ellipsis Anchor */}
           {showIdleBreathingEllipsis && (
-            <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex space-x-1.5 text-xl font-mono opacity-60">
+            <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex space-x-1.5 text-xl font-mono opacity-60">
               <span className="animate-pulse">.</span>
               <span className="animate-pulse delay-150">.</span>
               <span className="animate-pulse delay-300">.</span>
             </div>
           )}
-
-          {/* Mobile-First Ergonomic Mote Bar docked above bottom */}
-          <MoteBar
-            palette={palette}
-            activeZPlane={activeZPlane}
-            onChangeZPlane={setActiveZPlane}
-            columnMode={columnMode}
-            onChangeColumnMode={setColumnMode}
-            baselineGrid={baselineGrid}
-            onChangeBaselineGrid={setBaselineGrid}
-            typography={typography}
-            onChangeTypography={setTypography}
-            onInsertMask={handleInsertMask}
-          />
         </div>
       </div>
     </div>

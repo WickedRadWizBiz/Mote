@@ -1,4 +1,7 @@
-import { getHeadingLevel, parseInline } from './inlineMarkdown';
+import { attrMap } from './attrs';
+import { RichNode, parseNodes, splitPieces, writeWords } from './richText';
+import { readLook } from './styles';
+import { cssImage } from './usePhotos';
 
 /**
  * The only two places that move paragraph text between Markdown source and the page.
@@ -9,47 +12,61 @@ export function writeParagraphText(target: HTMLElement, text: string): void {
   const el = document.createElement('p');
   // A final line break needs a second one to be visible, and readParagraphText drops one
   const source = text.endsWith('\n') ? `${text}\n` : text;
-  let body = '';
-
-  const flushBody = () => {
-    appendInline(el, body);
-    body = '';
-  };
 
   // Each line keeps its own line break
-  for (const line of source.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
-    const level = getHeadingLevel(line);
-    if (!level) {
-      body += line;
+  for (const piece of splitPieces(source)) {
+    if (!piece.level) {
+      appendNodes(el, parseNodes(piece.text));
       continue;
     }
-    flushBody();
     const heading = document.createElement('span');
     heading.className = 'md-heading';
     heading.setAttribute('role', 'heading');
-    heading.setAttribute('aria-level', String(level));
-    const marks = line.match(/^\s*#+\s+/)![0];
-    appendMark(heading, marks);
-    appendInline(heading, line.slice(marks.length));
+    heading.setAttribute('aria-level', String(piece.level));
+    appendMark(heading, piece.marks);
+    appendNodes(heading, parseNodes(piece.text));
     el.append(heading);
   }
-  flushBody();
 
   // Replacing content makes the browser forget how to undo typing in it, so only do it for a change
   if (target.innerHTML !== el.innerHTML) target.replaceChildren(...el.childNodes);
 }
 
-function appendInline(parent: HTMLElement, text: string): void {
-  for (const segment of parseInline(text)) {
-    if (!segment.bold) {
-      parent.append(segment.text);
-      continue;
+function appendNodes(parent: HTMLElement, nodes: RichNode[]): void {
+  for (const node of nodes) {
+    if (node.kind === 'text') {
+      parent.append(node.text);
+    } else if (node.kind === 'words') {
+      const words = document.createElement('span');
+      words.dataset.attrs = node.attrs;
+      styleWords(words, node.attrs);
+      appendNodes(words, node.children);
+      parent.append(words);
+    } else {
+      const el = document.createElement(node.kind === 'bold' ? 'strong' : 'em');
+      appendNodes(el, node.children);
+      appendMark(parent, node.marker);
+      parent.append(el);
+      appendMark(parent, node.marker);
     }
-    const strong = document.createElement('strong');
-    strong.textContent = segment.text;
-    appendMark(parent, segment.marker);
-    parent.append(strong);
-    appendMark(parent, segment.marker);
+  }
+}
+
+/** Colors and stored photos are custom properties on the page, so they follow the theme by themselves. */
+function styleWords(el: HTMLElement, attrs: string): void {
+  const map = attrMap(attrs);
+  const { size, weight, letters, color } = readLook(map);
+  if (size) {
+    el.style.fontSize = `${size}px`;
+    el.style.lineHeight = '1.2';
+  }
+  if (weight) el.style.fontWeight = String(weight);
+  if (letters !== undefined) el.style.letterSpacing = `${letters}em`;
+  if (color) el.style.color = `var(--swatch-${color})`;
+  const fill = map.get('fill');
+  if (typeof fill === 'string') {
+    el.className = 'mote-fill';
+    el.style.backgroundImage = cssImage(fill);
   }
 }
 
@@ -61,14 +78,85 @@ function appendMark(parent: HTMLElement, mark: string): void {
 }
 
 export function readParagraphText(el: HTMLElement): string {
-  let text = '';
-  const walk = (node: Node) => {
-    if (node.nodeType === Node.TEXT_NODE) text += node.nodeValue ?? '';
-    else if (node.nodeName === 'BR') text += '\n';
-    else node.childNodes.forEach(walk);
+  const read = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return node.nodeValue ?? '';
+    if (node.nodeName === 'BR') return '\n';
+    const text = [...node.childNodes].map(read).join('');
+    const attrs = node instanceof HTMLElement ? node.dataset.attrs : undefined;
+    return attrs ? writeWords(text, attrs) : text;
   };
-  walk(el);
 
   // A final line break is invisible: browsers add it only to give the last line its height
-  return text.replace(/\n$/, '');
+  return read(el).replace(/\n$/, '');
+}
+
+const isMark = (node: Node) => node.parentElement?.classList.contains('md-mark') ?? false;
+
+/** Characters before a point in the element, counting Markdown marks as well. */
+export function textOffset(el: HTMLElement, node: Node, offset: number): number {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.setEnd(node, offset);
+  return range.toString().length;
+}
+
+function rangeBetween(el: HTMLElement, start: number, end: number, skip: (node: Node) => boolean): Range | null {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let at = 0;
+  let found = false;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (skip(node)) continue;
+    const length = node.nodeValue?.length ?? 0;
+    // A range starts inside the text it covers, a caret may sit at the end of a node
+    if (!found && (start < at + length || (start === end && start === at + length))) {
+      range.setStart(node, start - at);
+      found = true;
+    }
+    if (found && end <= at + length) {
+      range.setEnd(node, end - at);
+      return range;
+    }
+    at += length;
+  }
+  return null;
+}
+
+/** The part of the page from start to end, counted like textOffset. */
+export function textRange(el: HTMLElement, start: number, end: number): Range | null {
+  return rangeBetween(el, start, end, () => false);
+}
+
+/** The same, counted in visible characters: without Markdown marks. */
+export function visibleRange(el: HTMLElement, start: number, end: number): Range | null {
+  return rangeBetween(el, start, end, isMark);
+}
+
+/** Turns an offset from textOffset into one that counts only visible characters. */
+export function toVisibleOffset(el: HTMLElement, offset: number): number {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let at = 0;
+  let marks = 0;
+  for (let node = walker.nextNode(); node && at < offset; node = walker.nextNode()) {
+    const length = node.nodeValue?.length ?? 0;
+    if (isMark(node)) marks += Math.min(length, offset - at);
+    at += length;
+  }
+  return offset - marks;
+}
+
+/** The text offset under a point on the page, or null when there is no text of this element. */
+export function offsetAtPoint(el: HTMLElement, x: number, y: number): number | null {
+  // Safari finds no caret in text that can't be selected
+  const before = el.style.cssText;
+  el.style.userSelect = 'text';
+  el.style.setProperty('-webkit-user-select', 'text');
+  try {
+    const range = 'caretRangeFromPoint' in document ? document.caretRangeFromPoint(x, y) : null;
+    if (range) return el.contains(range.startContainer) ? textOffset(el, range.startContainer, range.startOffset) : null;
+    const position = document.caretPositionFromPoint?.(x, y);
+    return position && el.contains(position.offsetNode) ? textOffset(el, position.offsetNode, position.offset) : null;
+  } finally {
+    el.style.cssText = before;
+  }
 }

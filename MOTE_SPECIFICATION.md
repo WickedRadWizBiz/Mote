@@ -13,7 +13,7 @@
 3. [Cinematic Boot & Idle Lifecycle (`. mote` Choreography)](#3-cinematic-boot--idle-lifecycle--mote-choreography)
 4. [Z-Axis Spatial Canvas & InDesign Layering Engine](#4-z-axis-spatial-canvas--indesign-layering-engine)
 5. [Inline Editing & Gesture Text Selection Model](#5-inline-editing--gesture-text-selection-model)
-6. [Mobile-First Ergonomics: The "Mote Bar" & Haptic Language](#6-mobile-first-ergonomics-the-mote-bar--haptic-language)
+6. [Mobile-First Ergonomics: Dial, Bottom Bar & Haptic Language](#6-mobile-first-ergonomics-dial-bottom-bar--haptic-language)
 7. [Surface Tension Typography (Water Ripple Physics)](#7-surface-tension-typography-water-ripple-physics)
 8. [Procedural Audio & Meditation Architecture (DSP)](#8-procedural-audio--meditation-architecture-dsp)
 9. [Local-First Persistence, Sample Library & Export](#9-local-first-persistence-sample-library--export)
@@ -41,15 +41,15 @@ It unites four traditionally separate paradigms into a single calm surface:
 
 ### 2.1 Aesthetic Direction
 - **Editorial Vellum & Monolith Minimalism**: Replaces clinical `#FFFFFF` / `#000000` screens with warm natural pigments, subtle translucent surfaces (`backdrop-filter: blur(16px)`), and zero-icon ergonomic controls.
-- **No Unnecessary Chrome**: Navigation, solar controls, meditation modes, and document switching live in a single slim, responsive top bar (`44px` / `h-11`), while publishing ergonomics live in the `40px` docked bottom **Mote Bar**.
+- **No Unnecessary Chrome**: Navigation, solar controls, meditation modes, and document switching live in a single slim, responsive top bar (`44px` / `h-11`), while Undo, Pages and Add live in the `56px` bottom **Mote Bar**. Everything else about the look of a page is reached by holding the thing itself (see section 6).
 
 ### 2.2 Typography & Type Scale
 
 | Role | Font Family | Characteristics & Usage |
 | :--- | :--- | :--- |
 | **Editorial Prose & Display** | `Newsreader` (Variable Optical Serif, weights `200–800`, italic + regular, `opsz 6..72`) | Body prose (`19px` default, `15px–26px` range), InDesign 3-line Drop Caps (`3rem`), Z +0.5 depth titles (`6xl–7xl`), `/clip` & `/punch` masks (`5xl–7xl` bold/black), and Stillness Mode somatic whispers (italic). |
-| **Structural & Slash Syntax** | `JetBrains Mono` (weights `300, 400, 500`) | Top bar micro-controls (`10px–11px`), Mote Bar readouts (`Trk +0.02 · Ld 1.65`), solar elevation degrees, Z-plane badges, and gesture status pills. |
-| **UI Utility Fallback** | `Plus Jakarta Sans` (weights `300–700`) | Subtle hints, metadata captions, and fallback UI labels. |
+| **Structural & Slash Syntax** | `JetBrains Mono` (weights `300, 400, 500`) | Top bar micro-controls (`10px–11px`), solar elevation degrees, Z-plane badges, and gesture status pills. |
+| **UI Utility Fallback** | `Plus Jakarta Sans` (weights `300–700`) | Dial, sheets, bottom bar, messages, hints and captions. |
 
 **Rendering Polish:**
 - `text-rendering: optimizeLegibility`, `-webkit-font-smoothing: antialiased`, `-moz-osx-font-smoothing: grayscale`.
@@ -116,7 +116,7 @@ Activity (`pointermove`, `pointerdown`, `keydown`) resets the idle timer (`idleT
 
 ## 4. Z-Axis Spatial Canvas & InDesign Layering Engine
 
-Mote separates writing from spatial publishing using a **4-Plane Z-Axis Architecture** controlled via inline Markdown directives and the Mote Bar.
+Mote separates writing from spatial publishing using a **4-Plane Z-Axis Architecture** controlled via inline Markdown directives and the picture dial.
 
 ### 4.1 The Four Depth Planes
 
@@ -143,7 +143,32 @@ All layout state lives inside plain Markdown so documents remain portable and re
 
 /clip SILENCE
 /punch LIGHT & SHADOW
+
+/style quote size:30, color:rust
+/page columns:2
+
+/text body, dropcap
+The morning sun creeps over the [basalt ledge :: color:rust, size:24] without a sound.
+
+![Quarry at dawn :: col:4, span:3, rows:10, down:2, wrap:box, round:12](photo:k3f9a2)
+
+/text quote
+Space was never empty.
 ```
+
+**One attribute grammar everywhere**: comma-separated `name` or `key:value`, split at the first `:`. A comma inside a value is `%2C` and `]` is `%5D`. Unknown attributes are kept as written, and an edit rewrites only the attributes it changes.
+
+| Line | Meaning |
+| :--- | :--- |
+| `/text <style>, <attrs>` | Look of the block that starts on the very next line. The style name may be left out. |
+| `/style <style> <attrs>` | Changes a style for the whole note. |
+| `/page <attrs>` | Page settings: `columns:1\|2\|3\|62/38`, `guides:16\|24\|32`. Reserved for later stages and preserved now: `fixed`, `layout`, `text`, `numbers`, `running`. |
+| `[words :: attrs]` | The look of some words. `**bold**` and `*italic*` stay ordinary Markdown. |
+| `![alt :: attrs](url)` | A picture. `photo:<id>` is a photo stored on this device. |
+
+- **Styles**: `headline`, `intro`, `body`, `quote`, `caption`, `byline`. Text without a `/text` line is body.
+- **Text attributes**: `size`, `weight`, `lines`, `letters`, `align`, `color` (`ink`, `muted`, `bronze`, `rust`, `moss`, `paper`), `dropcap` / `dropcap:off`, `fill:<picture url>`. Words allow `size`, `weight`, `letters`, `color` and `fill`.
+- **Lookalikes stay text**: a line such as `/page is a word`, or brackets without a known attribute, is ordinary prose.
 
 **Image Directive Parser Rules (`![alt :: attr1, attr2](url)`):**
 - **Plane selectors**: `under` / `backdrop` / `z:-1` → `-1`; `depth` / `split` / `z:0.5` → `0.5`; `over` / `overlay` / `z:1` → `1`; omitted → `0`.
@@ -153,76 +178,99 @@ All layout state lives inside plain Markdown so documents remain portable and re
   - `blur:<px>`: Applies Gaussian `filter: blur(Npx)`.
   - `blend:<diff|mult|screen|overlay>`: Applies CSS `mix-blend-mode`.
   - `cutout:<url>`: Registers foreground subject cutout for `Z +0.5` depth splitting.
-- **Directive Isolation**: When rendering the formatted editorial view, `# Title`, `/scrim`, `/blend`, `/clip`, `/punch`, and layered `![...]` lines are parsed into structured plane assets and stripped from body prose paragraphs so no raw syntax leaks into the spread.
+- **Placed pictures**: A picture with `col`, `span`, `rows` or `page` sits on the page grid, on any plane. A picture line without them on the text plane is a picture as wide as the text; on `under` / `over` it stays a full backdrop or stamp.
+  - `col:1-6`, `span:1-6`, `rows:n` (24px each), `down:n` rows below the top of the following paragraph. Decimals are allowed off the grid.
+  - `wrap:jump` (text above and below, the default), `wrap:box` (text beside it), `wrap:outline` (shown as `box` for now).
+  - `fit:cover|contain`, `crop:x/y` in percent, `zoom:n`, `round:<px>|full`, `line:<px>`, `snap:off`.
+- **Directive Isolation**: When rendering the formatted editorial view, `# Title`, `/scrim`, `/blend`, `/clip`, `/punch`, `/text`, `/style`, `/page` and layered `![...]` lines are parsed into structured plane assets and stripped from body prose paragraphs so no raw syntax leaks into the spread. A `# Title` with a `/text` line right above it is also shown on the page.
 
 ### 4.3 Live Glyph Masking (`/clip`, `/punch`) & Pan-Inside-Glyph
 - **`/clip <TEXT>` (Text Fill)**: Renders the active backdrop photograph strictly inside live letterforms via `background-clip: text`, `-webkit-text-fill-color: transparent`, and `background-size: 200%`.
 - **`/punch <TEXT>` (Stencil Window)**: Renders an editorial card (`#EDE2D4` Day / `#181E29` Night) with high-contrast knocked-out typography using `mix-blend-mode: difference` against the canvas base color.
 - **Pan-Inside-Glyph**: Dragging across a `/clip` heading captures the pointer and smoothly pans the internal image texture (`clipPan.x`, `clipPan.y` clamped to `0%–100%`) while the words remain stationary.
 
-### 4.4 Threaded InDesign Columns, Baseline Grid & Drop Caps
-- **Column Modes**:
-  - `1-col`: Centered editorial measure (`max-w-2xl mx-auto`).
-  - `2-col`: Balanced two-column spread (`md:grid-cols-2 gap-8`) automatically threading paragraphs at `Math.ceil(paragraphs.length / 2)` with a hairline vertical column divider.
-  - `golden-62-38`: Asymmetric golden-ratio spread (`md:grid-cols-[62fr_38fr] gap-10`).
-- **Baseline Grid Guides**: Toggleable horizontal typographic rules (`off`, `8pt` → `16px`, `12pt` → `24px`, `16pt` → `32px`) rendered behind prose as hairline linear-gradient bands (`rgba(180,120,80,0.08)` Day / `rgba(100,140,200,0.07)` Night).
-- **Drop Caps**: Optional 3-line floated initial glyph (`float-left text-5xl leading-none pr-3 pt-1`, `#996C42` Day / `#A2B1C6` Night) on the first paragraph.
+### 4.4 Columns, Picture Grid, Guides & Drop Caps
+- **Columns** (`/page columns:`): `1` is a centered measure (`max-w-2xl`). `2` and `3` balance the text across CSS columns with a hairline between them. `62/38` splits the blocks over two uneven columns. A headline, intro or byline at the top runs across all columns. Columns also show on a phone.
+- **Picture grid**: Six columns with `12px` gaps and `24px` rows, inside the text column. Moving or resizing a picture snaps to it. The grid is drawn only while a picture moves. **Double-tapping a picture turns snapping off or on** for that picture (`snap:off`).
+- **Wrapping**: `wrap:box` floats the picture on the side with less text room, with `shape-outside` keeping lines above it full width. With less than 1.5 grid columns left beside it, the text goes above and below instead.
+- **Baseline guides** (`/page guides:`): Horizontal rules every `16px`, `24px` or `32px`.
+- **Drop caps**: On the first body paragraph unless `dropcap:off`, and on any paragraph with `dropcap`.
 
 ---
 
 ## 5. Inline Editing & Gesture Text Selection Model
 
-Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw Edit` toggle to inspect or edit full Markdown directives directly). Prose paragraphs inside the formatted spread are directly `contentEditable` and fully selectable (`select-text`, with no blocking canvas layers).
+Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw Edit` toggle to edit the full Markdown). A paragraph is idle until it is tapped, which leaves holding and sliding free for the dial. Only the paragraph being typed in is `contentEditable`.
 
-### 5.1 Gesture Selection Contract
+### 5.1 Gesture Contract
 
-| User Gesture | Detection Criteria | Boundary Resolution | Visual & Tactile Feedback |
-| :--- | :--- | :--- | :--- |
-| **Hold on Word** | Pointer held `≥ 380ms` with movement `< 8px` (moving `> 8px` cancels hold for normal scrolling/dragging) | Caret offset resolved via `caretRangeFromPoint` (or `caretPositionFromPoint`); expands left/right across Unicode word chars `[\p{L}\p{N}_'-]/u`. | Selects word via native `Selection` API + `14ms` haptic tick + floating pill `Word selected: "<word>"` (`1.8s`). |
-| **Double-Tap / Double-Click** | 2nd tap within `< 400ms` of 1st tap | Expands backward/forward from caret to nearest sentence delimiters (`.`, `!`, `?`, or `\n`), including trailing punctuation. | Selects complete sentence + `18ms` haptic + pill `Sentence selected`. |
-| **Triple-Tap / Triple-Click** | 3rd tap within `< 400ms` of 2nd tap | Selects entire contents of the target `<p>` node (`range.selectNodeContents`), resets tap counter. | Selects complete paragraph + `25ms` haptic + pill `Paragraph selected`. |
-| **Native Drag / Keyboard** | Standard mouse drag, touch handles, `Shift+Arrows` | Standard browser selection & clipboard (`Cmd/Ctrl+C/V/X`). | Warm editorial `::selection` highlight. |
-| **Single Click & Type** | Focuses paragraph in place | Direct in-place editing; updates `proseParagraphs[pIdx]` and reconstructs the raw Markdown document while preserving all header/slash/image directives verbatim. | Triggers procedural keystroke acoustics & `localStorage` autosave. |
+| User Gesture | Detection Criteria | Result |
+| :--- | :--- | :--- |
+| **Tap text** | Press and release without moving | The paragraph becomes editable, with the caret where the tap landed. It turns idle again when focus leaves it. |
+| **Hold** | `380ms` with movement `< 8px` | Opens the dial for the word, picture or page under the thumb. Moving sooner is a normal scroll. |
+| **Double-tap text** | 2nd tap within `400ms` | Selects the sentence. |
+| **Triple-tap text** | 3rd tap within `400ms` | Selects the paragraph. |
+| **Hold a selection** | Hold that starts inside selected text | Opens the dial for exactly that text. |
+| **Hold while typing** | Hold in the focused paragraph, outside a selection | Left to the phone's own select and copy. |
+| **Tap a picture** | | Selects it and shows two corner handles (`48px` touch area). |
+| **Drag a selected picture or handle** | Movement `> 8px` | Moves or resizes it. An unselected picture scrolls with the page. |
+| **Double-tap a picture** | 2nd tap within `400ms` | Turns snapping to the grid on or off. |
+| **Pull down at the top** | Drag down from the top of the page | Rests the page `40%` lower, within reach of the thumb, until it is scrolled or tapped. |
+| **Mouse** | | Click and drag work as in any editor. An unmoved hold or a right-click opens the dial. |
+| **Keyboard** | `Tab`, `Shift+F10` or the Menu key | Focus starts editing; the key opens the dial. |
 
-### 5.2 Background vs. Prose Pointer Arbitrage
+Word, sentence and paragraph boundaries are found in the visible text, with Unicode word characters `[\p{L}\p{N}_'-]`.
+
+### 5.2 Undo
+One history of whole-note source text covers typing, layout and Raw Edit, so Undo restores the exact source. Typing in one paragraph is grouped until a `1s` pause, another paragraph or `40` characters. A dial gesture or a drag is one step. `Ctrl/Cmd+Z`, `Shift+Z` and `Y` and the phone keyboard's own undo use the same history, which starts over when another note is opened.
+
+### 5.3 Background vs. Prose Pointer Arbitrage
 - The hydrodynamic `<canvas>` uses `pointer-events: none` so it **never** intercepts text clicks, drags, or hold gestures.
 - Background pointer-downs on the spatial canvas container inspect `e.target`: if the user taps an editable paragraph, `<textarea>`, `<input>`, or `<button>`, ripples are ignored; if they tap open canvas space, a radial water ripple and soft water-drop sound are emitted immediately.
 
 ---
 
-## 6. Mobile-First Ergonomics: The "Mote Bar" & Haptic Language
+## 6. Mobile-First Ergonomics: Dial, Bottom Bar & Haptic Language
 
-Docked flush at the bottom of the viewport (`fixed bottom-0 inset-x-0 z-40 h-10`), the translucent **Mote Bar** uses **zero icons**—relying purely on tactile typographic labels and thumb scrubbing across three zones:
+### 6.1 The Dial
+Holding text, a picture or empty page opens a dial of up to six wedges around the thumb (outer radius `140px`, hub `42px`). Near a side edge it becomes a half dial that faces inward, and it always stays on screen. A wedge is chosen only after the thumb has moved `16px`.
+
+- **Slide and release** on a wedge to pick it. A wedge with options shows them in place, ready to tap.
+- **Release without moving** keeps the dial open for tapping.
+- **Rest `180ms` on Size or Spacing, then circle** to change the value live, clockwise for more. The dial fades so the page can be seen.
+- **The hub widens the choice**: Word, Sentence, Paragraph, then all text of that style (`/style`).
+
+| Dial | Wedges and options |
+| :--- | :--- |
+| **Text** | **Style** (six styles) · **Size** (Smaller, Bigger, Lighter, Bolder, Reset) · **Spacing** (Lines, Letters, Reset) · **Align** (Left, Center, Right, Justify) · **Color** (six swatches) · **Effects** (Bold, Italic, Drop cap, Picture fill, Clear) |
+| **Picture** | **Fit** (Fill, Whole, Move inside, Bigger, Smaller, Reset) · **Wrap** (Beside, Above and below) · **Layer** (In text, Behind, In front) · **Look** (Fade, Blur, Blend, Reset) · **Frame** (Square, Rounded, Circle, Line) · **Swap** (From phone, From address, Describe, Remove) |
+| **Page** | **Picture** · **Columns** · **Grid** |
+
+**Access**: The dial is a `menu` of `menuitem` / `menuitemradio` wedges, and live values are `slider`s. Arrow keys move, `Enter` picks, `Escape` goes back and then closes, and focus returns to where it was. Reduced motion is respected.
+
+### 6.2 The Mote Bar
+A `56px` bar at the bottom, plus the safe area, with three words and no icons:
 
 ```
-┌───────────────────┬───────────────────────────────────────┬─────────────────────────┐
-│  ZONE 1: Structure│      ZONE 2: 2D Typography Pad        │  ZONE 3: Layers & Masks │
-│ [1 Col] [Grid Off]│  Newsreader  Trk +0.02 · Ld 1.65 CAP  │  [Z 0] [/clip] [/punch] │
-└───────────────────┴───────────────────────────────────────┴─────────────────────────┘
+┌──────────────────────┬──────────────────────┬──────────────────────┐
+│         Undo         │        Pages         │         Add          │
+└──────────────────────┴──────────────────────┴──────────────────────┘
 ```
 
-### Zone Specifications
-1. **Zone 1 (Left — Structure)**:
-   - **Column Toggle**: Cycles `1 Col → 2 Col → 62/38 → 1 Col` (`8ms` tactile tick).
-   - **Baseline Grid Toggle**: Cycles `Grid Off → 8pt → 12pt → 16pt → Grid Off` (`25ms` heavy baseline click).
-2. **Zone 2 (Center — 2D Typography Scrubber)**:
-   - Pointer-captured (`setPointerCapture`, `touch-none`) interactive track with live tracking pip indicator.
-   - **Horizontal Drag ($\Delta X$)**: Scrubs tracking/kerning from `-0.05em` to `+0.25em` ($\Delta X \times 0.0015$).
-   - **Vertical Upward Drag ($\Delta Y$)**: Simultaneously interpolates leading (`1.20` to `2.20`, $\Delta Y \times 0.006$) and variable font weight (`200` to `800`, $\Delta Y \times 2.5$).
-   - **Live Scrubber HUD**: Replaces static label with `Trk +0.04em · Ld 1.72 · Wt 480` during drag (`1.0s` fade-back on release).
-   - **Double-Tap (`< 300ms`)**: Toggles 3-line InDesign Drop Caps with `[12, 40, 12]ms` double-pulse haptic confirmation.
-3. **Zone 3 (Right — Layers & Masks)**:
-   - **Z-Plane Cycler**: Cycles `Z -1 → Z 0 → Z +½ → Z +1` (`8ms` tick).
-   - **Quick Mask Insert**: `/clip` appends `\n/clip NEW PERSPECTIVE\n`; `/punch` appends `\n/punch SILENT MONOLITH\n`.
+- **Undo**: Tap to undo, hold to redo.
+- **Pages**: A sheet with columns and guides.
+- **Add**: A sheet with Picture, Text, Photo text (`/clip`), Cut-out text (`/punch`) and Show title.
 
 ### Haptic Vocabulary (`navigator.vibrate` on Web / `VibrationEffect` on Native Android)
-| Interaction | Pattern | Tactile Metaphor |
-| :--- | :--- | :--- |
-| Mode switch, scrubber grab/release, Z-plane flick | `8ms` | Crisp mechanical detent tick |
-| Hold-on-word selection lock | `14ms` | Soft magnetic latch |
-| Double-tap sentence selection | `18ms` | Medium phrase snap |
-| Baseline grid snap / Triple-tap paragraph | `25ms` | Heavy physical grid click |
-| Double-tap Drop Cap toggle | `[12, 40, 12]ms` | Smooth double-pulse membrane resistance |
+| Interaction | Pattern |
+| :--- | :--- |
+| Moving across wedges, one step of a live value | `4ms` |
+| Picture snaps to a new place, a dial level opens, Undo | `8ms` |
+| Live value takes over | `12ms` |
+| Dial opens, Redo by holding | `14ms` |
+| Sentence selected | `18ms` |
+| Paragraph selected | `25ms` |
+| Snapping turned on or off | `[12, 40, 12]ms` |
 
 ### Responsive Viewport & Android Frame Preview
 - **Unified Top Bar (`h-11`)**: Consolidates Meditation controls (`Stillness`, `Drift`, `DSP On`) on the left and Atmospheric controls (`Solar Pill + Angle`, `Day | Night | Solar`, `Full / Phone`, `Menu`) on the right—hiding secondary desktop-only toggles (`DSP On`, `Full`) on narrow viewports so `390×844` mobile frames never wrap or collide.
@@ -315,13 +363,14 @@ MIDI-accurate pitch engine ($f = 440 \cdot 2^{(\text{midi} - 69)/12}$, where $A4
 ## 9. Local-First Persistence, Sample Library & Export
 
 - **Client Storage**: Documents autosave reactively to `localStorage` under key `mote_documents` (`Array<{ id, title, content, updatedAt }>`).
+- **Photos**: Pictures from the phone are kept in IndexedDB (`mote` / `photos`), at most `2400px` on the long side, and a note refers to them as `photo:<id>`. They never leave the device. Photos in no note are removed at startup once they are a day old, so Undo stays safe. A missing photo shows an empty frame with "Choose picture".
 - **Seeded Editorial Library**: Ships with 3 showcase documents demonstrating Mote's capabilities out of the box:
   1. *The Architecture of Silence* — demonstrates `Z -1` full-bleed backdrop (`dim:35, blur:4, blend:mult`), `/scrim radial`, `/clip SILENCE`, and surface tension prose.
   2. *Solar Chronometry & Spatial Depth* — demonstrates `Z +0.5` depth split, `/scrim bottom`, `/blend screen`, and `/punch LIGHT & SHADOW`.
   3. *Procedural Solitude* — demonstrates minimal backdrop-free meditation writing with `/clip DRIFT`.
 - **Document & Publishing Actions (`Menu`)**:
   - Switch documents or create `+ New Document` pre-seeded with `/scrim radial` and `/clip HORIZON`.
-  - **Export Markdown (`.md`)**: Downloads sanitized filename preserving all inline spatial directives.
+  - **Export Markdown (`.md`)**: Downloads sanitized filename preserving all inline spatial directives. Photos are not included: the file keeps their `photo:` names, and a message says "Photos stay on this device".
   - **Export Plain Text (`.txt`)**: Downloads raw text copy.
   - **Print / PDF Layout**: Invokes native browser print/PDF dialog.
 
@@ -342,7 +391,7 @@ MIDI-accurate pitch engine ($f = 440 \cdot 2^{(\text{midi} - 69)/12}$, where $A4
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │                       Root App State Orchestrator                            │
 │  • Solar Chronometry & Palette   • LocalStorage Document Store               │
-│  • Z-Plane / Columns / Grid      • Typography & Ripple Queue                 │
+│  • Note Source & Undo History    • Ripple Queue                              │
 │  • Meditation Mode & Audio Mute  • 2m–3m Idle Lifecycle Timer                │
 └───────┬──────────────────┬──────────────────┬──────────────────┬─────────────┘
         │                  │                  │                  │
@@ -365,10 +414,10 @@ MIDI-accurate pitch engine ($f = 440 \cdot 2^{(\text{midi} - 69)/12}$, where $A4
                      ▼                                                 ▼
             ┌─────────────────┐                               ┌─────────────────┐
             │ Hydrodynamic    │                               │ Mote Bar        │
-            │ Canvas Layer    │                               │ (Docked 40px)   │
-            │ (pointer-none)  │                               │ • Z1: Cols/Grid │
-            │ • Wave Caustics │                               │ • Z2: 2D Scrub  │
-            │ • Drift Buoys   │                               │ • Z3: Z/Masks   │
+            │ Canvas Layer    │                               │ (56px)          │
+            │ (pointer-none)  │                               │ • Undo / Redo   │
+            │ • Wave Caustics │                               │ • Pages sheet   │
+            │ • Drift Buoys   │                               │ • Add sheet     │
             │ • Release Text  │                               │ • Haptic Engine │
             └─────────────────┘                               └─────────────────┘
 ```
@@ -379,13 +428,15 @@ Pure computational logic is decoupled from React components for deterministic un
 - **Ripple Physics Module**: `calculateRippleImpact`, `pruneExpiredRipples`
 - **Spatial Markdown Parser Module**: `parseImageDirective`, `parseMoteMarkdown`
 - **Gesture Boundary Selection Module**: `getWordAtOffset`, `getSentenceAtOffset`, `getParagraphAtOffset`
+- **Note Model Module**: `parseNote`, `joinNote`, `applyOp`, `reconcile`, plus `attrs`, `richText`, `styles`, `pictures` and `noteHistory`
+- **Page Layout Module**: `rectFor`, `placeFor`, `pictureLayout`, `dialShape`, `wedgeAt`, `turnDelta`, with dial menus as data in `dialMenus`
 - **Musical Scales & Acoustic Categorizer**: `noteToFreq`, `getSolarScale`, `categorizeChar`
 
 ---
 
 ## 11. Key Product Decisions & Trade-Offs
 
-1. **Formatted InDesign Spread as Default View**: Opening straight into formatted prose (with `contentEditable` paragraphs and a one-tap `Raw Edit` switch) preserves Mote's zero-chrome editorial mood on first paint rather than exposing raw Markdown syntax.
+1. **Formatted InDesign Spread as Default View**: Opening straight into formatted prose (with paragraphs that are edited in place and a one-tap `Raw Edit` switch) preserves Mote's zero-chrome editorial mood on first paint rather than exposing raw Markdown syntax.
 2. **Non-Blocking Hydrodynamic Canvas**: Making the ripple `<canvas>` `pointer-events-none` and listening for background taps on the spatial container resolved a critical conflict where the water canvas previously blocked text selection and caret placement.
 3. **Unified Responsive Top Bar**: Merging meditation toggles and solar/theme controls into a single `44px` bar eliminated header overlap on `390×844` mobile viewports while preserving full desktop ergonomics.
 4. **Directive-Preserving In-Place Editing**: Editing formatted paragraphs reconstructs the underlying Markdown by keeping `#`, `/scrim`, `/blend`, `/clip`, `/punch`, and `![...]` directives intact at the document header while syncing updated body paragraphs seamlessly to `localStorage`.
@@ -398,28 +449,30 @@ Pure computational logic is decoupled from React components for deterministic un
 | Capability | Current Web Implementation | Native Android / Windows Target (PRD) |
 | :--- | :--- | :--- |
 | **Solar Color Interpolation** | 5 discrete phase palettes (`daylight`, `goldenHour`, `dusk`, `sunrise`, `night`) + normalized sunbeam opacity & light angle. | Continuous perceptual **OKLab / CIELAB** interpolation per minute using GPS / timezone coordinates. |
-| **Haptics** | `navigator.vibrate` patterns (`8ms`, `14ms`, `18ms`, `25ms`, `[12, 40, 12]ms`). | Native Android `VibrationEffect.Composition` (`PRIMITIVE_TICK`, `PRIMITIVE_THUD`, custom envelopes). |
+| **Haptics** | `navigator.vibrate` patterns (`4ms` to `25ms`, `[12, 40, 12]ms`). | Native Android `VibrationEffect.Composition` (`PRIMITIVE_TICK`, `PRIMITIVE_THUD`, custom envelopes). |
 | **Audio DSP Engine** | Web Audio API (`OscillatorNode`, `StereoPannerNode`, `BiquadFilterNode`, generated pink noise buffer). | Native C++ / Rust DSP core (`< 2MB` footprint) with true 24dB zero-delay feedback (ZDF) ladder filter & tube saturation waveshaper. |
 | **Z `+0.5` Depth Split** | Layered title behind subject container with CSS `mix-blend-mode` and optional `cutout:` URL. | On-device AI foreground/background segmentation masking large titles directly behind photo subjects. |
 | **Ripple Word Drift** | Paragraph-level rigid-body `translate3d` and tracking boost using estimated centers. | Per-word layout box tracking with critically damped spring integrators per glyph cluster. |
 | **Drift Mode Backspace** | Fogged ink (`opacity: 0.20`) on older paragraphs + floating word buoys. | Optional temporary Backspace key suppression to physically disable the inner critic during sprints. |
-| **Storage** | Browser `localStorage` + `.md`/`.txt`/Print export. | Direct local filesystem Markdown vault (`.md` folder sync compatible with Obsidian). |
+| **Storage** | Browser `localStorage`, IndexedDB for photos + `.md`/`.txt`/Print export. | Direct local filesystem Markdown vault (`.md` folder sync compatible with Obsidian). |
 
 ---
 
 ## 13. Verification, Automated Test Suite & Known Hardening Items
 
-### Automated Unit Test Coverage (20/20 Passing)
-Run via `npx --yes tsx --test src/utils/*.test.ts src/audio/*.test.ts`:
+### Automated Unit Test Coverage (93/93 Passing)
+Run via `npm test`:
 - **Solar Math (`7 tests`)**: Published sunrise/sunset times for five cities, a June day in San Francisco, time zone to coordinates, independence from the device clock zone, noon/midnight elevation bounds, phase threshold mapping, Daylight/Night/Dynamic pigment specs.
 - **Ripple Physics (`4 tests`)**: Active typing suppression, radial outward swell displacement, inner-zone micro-tracking boost, expired ripple pruning.
-- **Markdown & Z-Axis Parser (`3 tests`)**: `Z -1` backdrop shorthand (`bleed`, `dim`, `blur`, `blend`), `Z +0.5` depth cutout & `Z +1` overlay parsing, slash command extraction (`/scrim`, `/blend`, `/clip`).
+- **Markdown & Z-Axis Parser (`10 tests`)** and **Inline Markdown (`4 tests`)**: Image shorthand, slash commands, titles, prose that round-trips without loss, bold and headings.
 - **Audio Scales & Keystrokes (`3 tests`)**: `A4 = 440Hz` / `C4 ≈ 262Hz` accuracy, Daylight/Night LPF & scale specs, vowel vs. consonant vs. punctuation acoustic classification.
 - **Gesture Selection (`3 tests`)**: Unicode word boundary detection, sentence punctuation boundary resolution, double-newline paragraph extraction.
+- **Saved Format (`33 tests`)**: `attrs` (5), `richText` (10), `noteModel` (14) and `noteHistory` (4): lossless round trips, edits that change only their own lines, lookalikes that stay prose, block identity, undo grouping.
+- **Layout & Dial (`29 tests`)**: `styles` (4), `pictures` (5), `pageGrid` (4), `dialGeometry` (6) and `dialMenus` (10): color contrast, picture attributes, snapping, wedge choice at every edge, circling, what each dial choice writes.
 
 ### Known Polish & Hardening Items for Next Iterations
-1. **Inline Caret Preservation During `contentEditable` Typing**: React re-rendering `contentEditable` paragraphs on every keystroke can reset the caret to index `0` in certain browsers when controlled text changes. Moving inline paragraph editing to uncontrolled/ref-synced buffers (committing on blur or preserving selection offsets across renders) will make continuous typing inside formatted view rock-solid.
-2. **True Per-Word Ripple Geometry**: Measuring real DOM `Range.getClientRects()` or tokenized word spans (while preserving `contentEditable` stability) will elevate rigid-body surface-tension drift from paragraph blocks to individual floating words.
-3. **True Continuous OKLab Interpolation**: Replacing discrete solar phase stops with continuous OKLab `L, a, b` blending across `-18°` to `+65°` solar elevation.
-4. **Optional Backspace Lock in Drift Mode**: Adding a toggleable Backspace guard in Drift Mode to match the PRD's full "Inner Critic" suppression.
-5. **Two-Finger Pinch / `Space + Cmd` Pan-Inside-Glyph**: Extending pointer drag inside `/clip` glyphs to support multi-touch pinch zoom and `Space + Cmd/Ctrl` precision panning.
+1. **True Per-Word Ripple Geometry**: Measuring real DOM `Range.getClientRects()` or tokenized word spans (while preserving `contentEditable` stability) will elevate rigid-body surface-tension drift from paragraph blocks to individual floating words.
+2. **True Continuous OKLab Interpolation**: Replacing discrete solar phase stops with continuous OKLab `L, a, b` blending across `-18°` to `+65°` solar elevation.
+3. **Optional Backspace Lock in Drift Mode**: Adding a toggleable Backspace guard in Drift Mode to match the PRD's full "Inner Critic" suppression.
+4. **Two-Finger Pinch / `Space + Cmd` Pan-Inside-Glyph**: Extending pointer drag inside `/clip` glyphs to support multi-touch pinch zoom and `Space + Cmd/Ctrl` precision panning.
+5. **Real Phone Pass**: Android's own long-press menu, the on-screen keyboard and haptics can only be checked on a real phone, as can iPhone Safari.

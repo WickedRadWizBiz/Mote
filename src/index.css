@@ -40,8 +40,7 @@ body, [contenteditable="true"], textarea, p {
   display: none;
 }
 
-[data-editing] > .md-mark,
-[data-editing] > .md-heading > .md-mark {
+[data-editing] .md-mark {
   display: inline;
   opacity: 0.35;
   font-weight: 400;
@@ -49,12 +48,574 @@ body, [contenteditable="true"], textarea, p {
 
 .md-heading {
   display: block;
-  font-weight: 600;
-  line-height: 1.25;
-  text-align: left;
+  font-size: var(--heading-size, 1em);
+  font-weight: var(--heading-weight, 600);
+  line-height: var(--heading-lines, 1.25);
+  text-align: var(--heading-align, left);
 }
 
-.md-heading[aria-level="1"] { font-size: 2em; }
-.md-heading[aria-level="2"] { font-size: 1.6em; }
-.md-heading[aria-level="3"] { font-size: 1.3em; }
-.md-heading[aria-level="4"] { font-size: 1.15em; }
+.md-heading[aria-level="1"] { font-size: var(--heading-size, 2em); }
+.md-heading[aria-level="2"] { font-size: var(--heading-size, 1.6em); }
+.md-heading[aria-level="3"] { font-size: var(--heading-size, 1.3em); }
+.md-heading[aria-level="4"] { font-size: var(--heading-size, 1.15em); }
+
+/* ------------------------------------------------------------------ Page text and pictures */
+
+/* On touch screens a paragraph can't be selected until it is tapped, so a hold opens the dial and
+   not the phone's own menu. */
+@media (any-pointer: coarse) {
+  .mote-text:not([contenteditable]) {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+
+::highlight(mote-choice) {
+  background-color: rgba(226, 184, 135, 0.6);
+}
+
+[data-theme="night"] ::highlight(mote-choice) {
+  background-color: rgba(96, 126, 178, 0.6);
+}
+
+/* A picture inside the letters */
+.mote-fill {
+  background-size: cover;
+  background-position: center;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+[data-theme] {
+  --rule: rgba(30, 27, 24, 0.14);
+  --accent: #996c42;
+  --bar: rgba(241, 228, 214, 0.94);
+  --sheet: #fdf8f1;
+  --control: rgba(30, 27, 24, 0.06);
+  --control-ink: #1e1b18;
+  --control-muted: #685f56;
+  --wedge: #fffdf7;
+  --wedge-ink: #1e1b18;
+  --hub: #1e1b18;
+  --hub-ink: #fffaf2;
+  --grid-column: rgba(120, 80, 40, 0.075);
+  --grid-row: rgba(120, 80, 40, 0.13);
+}
+
+[data-theme="night"] {
+  --rule: rgba(216, 220, 227, 0.16);
+  --accent: #c08e5c;
+  --bar: rgba(24, 30, 40, 0.94);
+  --sheet: #171d27;
+  --control: rgba(216, 220, 227, 0.09);
+  --control-ink: #e4e7ec;
+  --control-muted: #a3acba;
+  --wedge: #262e3b;
+  --wedge-ink: #e9ebef;
+  --hub: #e4e1da;
+  --hub-ink: #171b22;
+  --grid-column: rgba(150, 180, 230, 0.07);
+  --grid-row: rgba(150, 180, 230, 0.14);
+}
+
+.page-columns {
+  column-gap: 20px;
+  column-rule: 1px solid var(--rule);
+}
+
+@media (min-width: 768px) {
+  .page-columns { column-gap: 48px; }
+}
+
+.page-guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(to bottom, var(--grid-row) 1px, transparent 1px);
+}
+
+.page-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+  background-image: linear-gradient(to bottom, var(--grid-row) 1px, transparent 1px);
+  animation: fade-in 120ms ease-out;
+}
+
+.page-grid > div {
+  position: absolute;
+  inset-block: 0;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+}
+
+.page-grid span { background: var(--grid-column); }
+
+.picture { break-inside: avoid; }
+
+.picture-box {
+  position: relative;
+  pointer-events: auto;
+}
+
+.picture-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  outline: none;
+  cursor: pointer;
+  background: var(--control);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.picture-frame:has(img) { background: none; }
+
+.picture-frame:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
+
+.picture-frame img {
+  display: block;
+  width: 100%;
+  max-width: none;
+  pointer-events: none;
+}
+
+.picture-line {
+  position: absolute;
+  inset: 0;
+  border-style: solid;
+  border-color: var(--swatch-ink);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.picture-frame[data-missing] {
+  min-height: 160px;
+  border: 1.5px dashed var(--control-muted);
+}
+
+.picture-missing {
+  display: flex;
+  height: 100%;
+  min-height: 157px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px;
+  text-align: center;
+  font: 500 15px/1.4 'Plus Jakarta Sans', system-ui, sans-serif;
+  letter-spacing: 0;
+  color: var(--control-muted);
+}
+
+.picture-missing button {
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 24px;
+  white-space: nowrap;
+  background: var(--hub);
+  color: var(--hub-ink);
+  cursor: pointer;
+}
+
+/* The selected picture: it takes the drag, so it may not scroll the page */
+.picture-select {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  outline: 3px solid var(--accent);
+  outline-offset: -1px;
+  touch-action: none;
+  cursor: move;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.picture-select[data-cropping] {
+  outline-style: dashed;
+  cursor: grab;
+}
+
+.picture-handle {
+  position: absolute;
+  bottom: -25px;
+  width: 50px;
+  height: 50px;
+  touch-action: none;
+}
+
+.picture-handle::after {
+  content: '';
+  position: absolute;
+  inset: 11px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(30, 20, 10, 0.25);
+}
+
+.picture-handle[data-handle="left"] { left: -25px; cursor: nesw-resize; }
+.picture-handle[data-handle="right"] { right: -25px; cursor: nwse-resize; }
+
+/* --------------------------------------------------------------------------------- Dial */
+
+.dial-root {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
+.dial {
+  position: absolute;
+  width: 280px;
+  height: 280px;
+  filter: drop-shadow(0 6px 18px rgba(50, 30, 10, 0.2)) drop-shadow(0 1px 2px rgba(50, 30, 10, 0.12));
+  animation: dial-in 140ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+[data-theme="night"] .dial { filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.55)); }
+
+.dial-wedge {
+  position: absolute;
+  inset: 0;
+  background: var(--wedge);
+  color: var(--wedge-ink);
+  outline: none;
+  cursor: pointer;
+  transition: background-color 90ms, opacity 120ms;
+}
+
+.dial-wedge[aria-checked="true"] .dial-label::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+[data-keys] .dial-wedge:focus { background: color-mix(in srgb, var(--accent) 28%, var(--wedge)); }
+
+.dial-wedge[data-active] {
+  background: var(--accent);
+  color: #fff;
+}
+
+[data-theme="night"] .dial-wedge[data-active] { color: #17130e; }
+
+/* While circling, the words that change stay visible through the middle */
+.dial[data-live] .dial-wedge:not([data-active]) { opacity: 0.22; }
+
+.dial[data-live] .dial-hub {
+  background: none;
+  box-shadow: 0 0 0 2px var(--hub);
+}
+
+.dial[data-live] :is(.dial-hub > *, .dial-wedge:not([data-active]) .dial-label) { opacity: 0; }
+
+.dial-label {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 78px;
+  transform: translate(-50%, -50%);
+  font-size: 15.5px;
+  font-weight: 500;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.dial[data-half] .dial-label {
+  width: 72px;
+  font-size: 14px;
+}
+
+.dial-swatch {
+  width: 24px;
+  height: 24px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(120, 100, 80, 0.4);
+}
+
+.dial[data-half] .dial-swatch { width: 18px; height: 18px; margin-bottom: 1px; }
+
+.dial-hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+  padding: 0 6px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--hub);
+  color: var(--hub-ink);
+  outline: none;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+[data-keys] .dial-hub:focus { box-shadow: 0 0 0 3px var(--accent); }
+
+.dial-value {
+  font-size: 23px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dial-scope { font-size: 11px; opacity: 0.8; }
+
+.dial-pill,
+.mote-notice {
+  max-width: min(300px, calc(100vw - 24px));
+  overflow: hidden;
+  border-radius: 22px;
+  background: #1e1b18;
+  color: #fffaf2;
+  font: 500 15px/1.3 'Plus Jakarta Sans', system-ui, sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.dial-pill {
+  position: absolute;
+  width: max-content;
+  max-width: 250px;
+  padding: 8px 16px;
+  transform: translateX(-50%);
+}
+
+[data-theme="night"] :is(.dial-pill, .mote-notice) {
+  background: #e4e1da;
+  color: #171b22;
+}
+
+/* ----------------------------------------------------------------- Bottom bar, messages, sheets */
+
+.mote-bar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 0 max(12px, calc(50vw - 336px)) env(safe-area-inset-bottom);
+  background: var(--bar);
+  color: var(--control-ink);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.mote-bar button {
+  height: 56px;
+  padding: 0 20px;
+  font: 500 17px/1 'Plus Jakarta Sans', system-ui, sans-serif;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mote-bar button:first-child { text-align: left; }
+.mote-bar button:last-child { text-align: right; }
+.mote-bar button:active { color: var(--accent); }
+.mote-bar button[data-dim] { opacity: 0.45; }
+
+.mote-notice {
+  position: fixed;
+  left: 50%;
+  z-index: 55;
+  padding: 12px 24px;
+  transform: translateX(-50%);
+  animation: fade-in 140ms ease-out;
+}
+
+.mote-notice[data-place="bottom"] { bottom: calc(76px + env(safe-area-inset-bottom)); }
+.mote-notice[data-place="top"] { top: 54px; padding: 8px 18px; }
+
+.sheet-root {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  font: 500 17px/1.3 'Plus Jakarta Sans', system-ui, sans-serif;
+  color: var(--control-ink);
+}
+
+.sheet-shade {
+  position: absolute;
+  inset: 0;
+  background: rgba(30, 22, 14, 0.28);
+  animation: fade-in 160ms ease-out;
+}
+
+.sheet {
+  position: absolute;
+  inset: auto 0 0;
+  max-width: 560px;
+  max-height: 85vh;
+  margin: 0 auto;
+  overflow-y: auto;
+  padding: 10px 12px calc(16px + env(safe-area-inset-bottom));
+  border-radius: 24px 24px 0 0;
+  background: var(--sheet);
+  box-shadow: 0 -8px 32px rgba(50, 30, 10, 0.18);
+  outline: none;
+  animation: sheet-in 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding-left: 12px;
+}
+
+.sheet-head h2 { font: 500 25px/1.2 Newsreader, Georgia, serif; }
+
+.sheet-head button {
+  min-height: 48px;
+  padding: 0 12px;
+  font-size: 15px;
+  color: var(--control-muted);
+  cursor: pointer;
+}
+
+.sheet-row {
+  display: flex;
+  width: 100%;
+  min-height: 58px;
+  flex-direction: column;
+  justify-content: center;
+  padding: 8px 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sheet-row:active { background: var(--control); }
+.sheet-row + .sheet-row { border-top: 1px solid var(--rule); }
+
+.sheet-hint {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--control-muted);
+}
+
+.sheet-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 4px 12px 8px;
+}
+
+.sheet-field label { flex: 1; min-width: 0; }
+.sheet-field label span { font-size: 14px; color: var(--control-muted); }
+
+.sheet-field input {
+  width: 100%;
+  height: 50px;
+  margin-top: 4px;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--control);
+  font-weight: 400;
+}
+
+.sheet-field button {
+  height: 50px;
+  padding: 0 22px;
+  border-radius: 14px;
+  background: var(--hub);
+  color: var(--hub-ink);
+  cursor: pointer;
+}
+
+.sheet-choices { padding: 4px 12px 14px; }
+.sheet-choices > span { font-size: 14px; color: var(--control-muted); }
+
+.sheet-choices > div {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.sheet-choices button {
+  min-height: 50px;
+  border-radius: 14px;
+  background: var(--control);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.sheet-choices button[aria-checked="true"] {
+  background: var(--hub);
+  color: var(--hub-ink);
+}
+
+.sheet-pictures {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 4px 12px 12px;
+}
+
+.sheet-pictures button {
+  flex: none;
+  width: 96px;
+  height: 96px;
+  border-radius: 12px;
+  background-position: center;
+  background-size: cover;
+  cursor: pointer;
+}
+
+:is(.mote-bar, .sheet) button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes sheet-in {
+  from { transform: translateY(40px); opacity: 0; }
+}
+
+@keyframes dial-in {
+  from { transform: scale(0.88); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dial,
+  .sheet,
+  .sheet-shade,
+  .mote-notice,
+  .page-grid { animation: none; }
+}
