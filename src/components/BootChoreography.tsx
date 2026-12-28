@@ -53,6 +53,13 @@ export const BootChoreography: React.FC<BootChoreographyProps> = ({
     let previous: number | null = null;
     let request = 0;
 
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key !== ' ' && e.key !== 'Enter' && e.key !== 'Escape') return;
+      e.preventDefault();
+      skipRef.current = true;
+    };
+    window.addEventListener('keydown', handleKey);
+
     const tick = (now: number) => {
       const step = previous === null ? 0 : Math.min((now - previous) / 1000, MAX_STEP_SEC);
       previous = now;
@@ -77,6 +84,7 @@ export const BootChoreography: React.FC<BootChoreographyProps> = ({
       overlay.style.opacity = String(frame.veil * skipVeil);
 
       if (frame.done || skipVeil === 0) {
+        window.removeEventListener('keydown', handleKey);
         latest.current.onComplete();
         return;
       }
@@ -84,12 +92,6 @@ export const BootChoreography: React.FC<BootChoreographyProps> = ({
     };
     request = requestAnimationFrame(tick);
 
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key !== ' ' && e.key !== 'Enter' && e.key !== 'Escape') return;
-      e.preventDefault();
-      skipRef.current = true;
-    };
-    window.addEventListener('keydown', handleKey);
 
     return () => {
       cancelAnimationFrame(request);

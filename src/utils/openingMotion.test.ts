@@ -80,8 +80,9 @@ test('motion has no jumps where one stage hands over to the next', () => {
 });
 
 test('ends fully transparent, with and without reduced motion', () => {
-  assert.deepEqual([openingFrame(OPENING.end, 390, 844).veil, openingFrame(OPENING.end, 390, 844).done], [0, true]);
-  assert.deepEqual([openingFrame(REDUCED.end, 390, 844, true).veil, openingFrame(REDUCED.end, 390, 844, true).done], [0, true]);
+  for (const last of [openingFrame(OPENING.end, 390, 844), openingFrame(REDUCED.end, 390, 844, true)]) {
+    assert.deepEqual([last.veil, last.done], [0, true]);
+  }
   assert.equal(openingFrame(REDUCED.hold, 390, 844, true).fill, 0);
 });
 
