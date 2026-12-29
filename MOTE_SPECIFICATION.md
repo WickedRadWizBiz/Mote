@@ -96,7 +96,7 @@ Mote opens on black with a single mote of dust in a beam of light, which becomes
 | :--- | :--- | :--- |
 | **Phase 1: Drift** | `0.0s – 4.8s` | A soft, streaked shaft of light fades up on black from the top left. One mote of dust, a bent scrap of fibre about 5px long, comes into focus in it. It is carried by slow air at under 30px/s: it lifts, hovers and sinks, tumbling and glinting. The air dies away and the mote stops, turning into a round white period, about 6px across, as it comes into sharp focus. |
 | **Phase 2: Word** | `4.5s – 6.3s` | `M`, `o`, `t`, `e` fade in to the left of the dot (`0.16s` stagger, `0.7s` each), forming "Mote." in white Solway Light, while the beam fades out. |
-| **Phase 3: Approach** | `6.3s – 8.2s` | The view flies into the period. The letters grow, and the gaps between them grow faster (`zoom^1.45`), so the word parts and passes out of view until the dot fills the screen. |
+| **Phase 3: Approach** | `6.3s – 8.2s` | The view flies into the period. The letters grow, and the gaps between them grow faster (`zoom^1.45`), so the word parts, and all of it fades out together over the first `0.75s`. The dot stays and grows until it fills the screen. |
 | **Phase 4: Page** | `8.2s – 9.1s` | The filled screen fades to the page, its text and the controls. |
 
 - **Dark palettes**: the dot dims from white to the page color as it grows, so the screen never flashes white at night.

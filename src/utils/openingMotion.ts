@@ -64,6 +64,7 @@ export const OPENING = {
   wordStart: 4.5,
   wordStagger: 0.16,
   letterFade: 0.7,
+  wordFade: 0.75,
   zoomStart: 6.3,
   zoomEnd: 8.2,
   end: 9.1,
@@ -346,6 +347,8 @@ export function openingFrame(
   const reach = (Math.hypot(width, height) / 2) * 1.04;
   const zoom = Math.pow(reach / radius, approach);
   const gap = Math.pow(zoom, 1 + SPREAD);
+  // The word came in letter by letter; it leaves all at once, while it is still in view
+  const wordLeft = 1 - smooth(clamp01((t - OPENING.zoomStart) / OPENING.wordFade));
   const pan = smooth(z);
   const x = lerp(drift.x, width / 2, pan);
   const y = lerp(drift.y, height / 2, pan);
@@ -372,7 +375,8 @@ export function openingFrame(
       x: x + g.center.x * em * gap,
       y: y + g.center.y * em * gap,
       scale: (em / 1000) * zoom,
-      opacity: smooth(clamp01((t - OPENING.wordStart - i * OPENING.wordStagger) / OPENING.letterFade)),
+      opacity:
+        smooth(clamp01((t - OPENING.wordStart - i * OPENING.wordStagger) / OPENING.letterFade)) * wordLeft,
     })),
     fill: approach,
     veil: 1 - smooth(clamp01((t - OPENING.zoomEnd) / (OPENING.end - OPENING.zoomEnd))),

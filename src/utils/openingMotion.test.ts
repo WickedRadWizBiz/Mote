@@ -70,6 +70,16 @@ test('letters grow, and the gaps between them grow faster', () => {
   assert.ok(gapGrowth > growth * 1.2);
 });
 
+test('the word fades out as one during the zoom, while the period stays', () => {
+  const midway = openingFrame(OPENING.zoomStart + OPENING.wordFade / 2, 390, 844);
+  const [first] = midway.letters;
+  assert.ok(first.opacity > 0.3 && first.opacity < 0.7);
+  assert.ok(midway.letters.every((l) => l.opacity === first.opacity));
+  const after = openingFrame(OPENING.zoomStart + OPENING.wordFade, 390, 844);
+  assert.ok(after.letters.every((l) => l.opacity === 0));
+  assert.equal(after.dot.opacity, 1);
+});
+
 test('motion has no jumps where one stage hands over to the next', () => {
   const dt = 1 / 240;
   for (const at of [OPENING.settled, OPENING.zoomStart]) {
