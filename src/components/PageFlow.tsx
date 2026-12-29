@@ -121,8 +121,12 @@ export const PageFlow: React.FC<PageFlowProps> = (props) => {
     );
   };
 
+  // Turned frames are measured from the width of their column
+  const hasTurned = blocks.some((block) => block.kind === 'picture' && readPicture(block.text)!.turn !== 0);
+  const column = (width = '100cqw'): React.CSSProperties | undefined => (hasTurned ? ({ containerType: 'inline-size', '--column': width } as React.CSSProperties) : undefined);
+
   if (columns === '1') {
-    return <div className="flow-root max-w-2xl mx-auto space-y-6">{blocks.map((block) => drawBlock(block, 350))}</div>;
+    return <div className="flow-root max-w-2xl mx-auto space-y-6" style={column()}>{blocks.map((block) => drawBlock(block, 350))}</div>;
   }
 
   const head = headLength(blocks);
@@ -130,16 +134,16 @@ export const PageFlow: React.FC<PageFlowProps> = (props) => {
   const half = Math.ceil(rest.length / 2);
   return (
     <>
-      <div className="flow-root space-y-6">{blocks.slice(0, head).map((block) => drawBlock(block, 350))}</div>
+      <div className="flow-root space-y-6" style={column()}>{blocks.slice(0, head).map((block) => drawBlock(block, 350))}</div>
       {columns === '62/38' ? (
         <div className="flow-root">
           <div className="grid grid-cols-[62fr_38fr] gap-4 md:gap-10">
-            <div className="min-w-0 space-y-6">{rest.slice(0, half).map((block) => drawBlock(block, 350))}</div>
-            <div className="min-w-0 space-y-6 border-l pl-4 md:pl-8 border-(--rule)">{rest.slice(half).map((block) => drawBlock(block, 650))}</div>
+            <div className="min-w-0 space-y-6" style={column()}>{rest.slice(0, half).map((block) => drawBlock(block, 350))}</div>
+            <div className="min-w-0 space-y-6 border-l pl-4 md:pl-8 border-(--rule)" style={column()}>{rest.slice(half).map((block) => drawBlock(block, 650))}</div>
           </div>
         </div>
       ) : (
-        <div className="page-columns space-y-6" style={{ columnCount: Number(columns) }}>
+        <div className="page-columns space-y-6" style={{ columnCount: Number(columns), ...column(`calc((100cqw + var(--gutter)) / ${columns} - var(--gutter))`) }}>
           {rest.map((block) => drawBlock(block, 350))}
         </div>
       )}

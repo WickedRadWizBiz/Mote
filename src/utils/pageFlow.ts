@@ -175,13 +175,16 @@ export function pageRect({ col, span, rows, row }: PagePlace, bleed = false): Re
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-/** The nearest place on the page for a rectangle: whole columns and rows, or free to 1/100 without snapping. */
-export function pagePlaceFor({ x, y, width, height }: Rect, snap: boolean): PagePlace {
+/**
+ * The nearest place on the page for a rectangle: whole columns and rows, or free to 1/100 without snapping.
+ * The straight frame of a turned picture may reach some columns past the margins.
+ */
+export function pagePlaceFor({ x, y, width, height }: Rect, snap: boolean, past = 0): PagePlace {
   const fix = snap ? Math.round : round2;
   const span = clamp(fix((width + PAGE.gap) / PITCH), 1, 6);
   const rows = clamp(fix(height / PAGE.row), 2, PAGE_ROWS);
   return {
-    col: clamp(fix((x - PAGE.side) / PITCH + 1), 1, round2(7 - span)),
+    col: clamp(fix((x - PAGE.side) / PITCH + 1), 1 - past, round2(7 + past - span)),
     span,
     rows,
     row: clamp(fix(y / PAGE.row + 1), 1, round2(PAGE_ROWS + 1 - rows)),

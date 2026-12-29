@@ -7,6 +7,7 @@ import { Picture } from './pictures';
 export const COLUMNS = 6;
 export const GAP = 12;
 export const ROW = 24;
+export const ROOM_ABOVE = 12; // What a turned frame may take of the space above its paragraph, px
 const MIN_TEXT_COLUMNS = 1.5; // Less room than this beside a picture sends text above and below it
 
 export interface Grid {
@@ -40,13 +41,13 @@ export function rectFor(place: Place, grid: Grid): Rect {
   };
 }
 
-/** The nearest place for a rectangle: whole columns and rows, or free to 1/100 without snapping. */
-export function placeFor(rect: Rect, grid: Grid, snap: boolean): Place {
+/** The nearest place for a rectangle: whole columns and rows, or free to 1/100 without snapping. A turned one may reach past the sides. */
+export function placeFor(rect: Rect, grid: Grid, snap: boolean, past = 0): Place {
   const fix = snap ? Math.round : round2;
   const span = clamp(fix((rect.width + grid.gap) / pitch(grid)), 1, COLUMNS);
   return {
     span,
-    col: clamp(fix(rect.x / pitch(grid) + 1), 1, round2(COLUMNS + 1 - span)),
+    col: clamp(fix(rect.x / pitch(grid) + 1), 1 - past, round2(COLUMNS + 1 + past - span)),
     rows: Math.max(2, fix(rect.height / grid.row)),
     down: Math.max(0, fix(rect.y / grid.row)),
   };

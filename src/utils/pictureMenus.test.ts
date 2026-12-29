@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NoteOp, applyOp, joinNote, parseNote } from './noteModel';
-import { PictureChoice, newShape, pageMenu, pickPage, pickPicture, pictureMenu, readPage, snapPatch } from './pictureMenus';
+import { PictureChoice, newShape, pageMenu, pickPage, pickPicture, pictureAngle, pictureMenu, pictureParts, readPage, snapPatch, turnPicture } from './pictureMenus';
 import { DialMenu } from './dialMenus';
 import { patchPictureLine } from './directives';
 import { PAGE_GRID, pageRect } from './pageFlow';
@@ -142,4 +142,23 @@ test('a soft edge fades one side of a picture into the paper, then the next', ()
   for (let i = 0; i < 4; i++) assert.equal(after(steps[i], pickPicture(choice(steps[i]), 'frame', 'scrim').ops), steps[i + 1]);
   assert.equal(readPicture(steps[2])!.scrim, 'top');
   assert.equal(readPicture('![x :: scrim:sideways](u)')!.scrim, null);
+});
+
+test('the frame and what is in it turn on their own', () => {
+  const parts = (line: string) => pictureParts(readPicture(line)!);
+  assert.deepEqual(parts('![a](u)'), ['frame', 'inside']);
+  assert.deepEqual(parts('![a](shape:box)'), ['frame']);
+  assert.deepEqual(parts('![a :: bleed](u)'), ['inside']);
+  assert.deepEqual(parts('![a :: bleed](shape:box)'), []);
+  assert.equal(after('![a :: turn:-8](u)', [turnPicture('x', 'inside', 12.04)]), '![a :: turn:-8, tilt:12](u)');
+  assert.equal(after('![a :: turn:-8](u)', [turnPicture('x', 'frame', 0)]), '![a](u)');
+  assert.deepEqual([pictureAngle(readPicture('![a :: turn:-8, tilt:3](u)')!, 'frame'), pictureAngle(readPicture('![a :: turn:-8, tilt:3](u)')!, 'inside')], [-8, 3]);
+});
+
+test('Frame offers the angle, and the corners that are not in use', () => {
+  const frame = (line: string) => pictureMenu(choice(line)).items.find(({ id }) => id === 'frame')!.options!.map(({ id, value }) => (id === 'angle' ? `angle ${value}` : id));
+  assert.deepEqual(frame('![a :: turn:-8](u)'), ['rounded', 'circle', 'line', 'angle −8°', 'snap', 'scrim']);
+  assert.deepEqual(frame('![a :: round:12](u)'), ['square', 'circle', 'line', 'angle 0°', 'snap', 'scrim']);
+  assert.ok(!frame('![a :: bleed](shape:box)').some((id) => id.startsWith('angle')));
+  assert.deepEqual(pickPicture(choice('![a](u)'), 'frame', 'angle'), { command: 'angle' });
 });

@@ -3,13 +3,14 @@
  * pictures, shapes and the page are in pictureMenus.
  */
 
+import { angleLabel, angleText, readAngle } from './angles';
 import { AttrPatch, attrList, attrMap } from './attrs';
-import { STYLE_KEYS, STYLE_NAMES, StyleName } from './directives';
+import { ANGLE_KEYS, STYLE_KEYS, STYLE_NAMES, StyleName } from './directives';
 import { parseFill } from './fills';
 import { getHeadingLevel } from './inlineMarkdown';
 import { Block, NoteOp } from './noteModel';
 import { ShapeName } from './pictures';
-import { WORD_KEYS, plainText, rangeStyle } from './richText';
+import { WORD_KEYS, plainText, rangeStyle, turnedRange } from './richText';
 import { NumberKey, ResolvedText, StyleSheet, TextAlign, TextLook, clampLook } from './styles';
 
 export interface DialItem {
@@ -42,6 +43,7 @@ export type DialCommand =
   | 'add-picture'
   | 'words'
   | 'layout'
+  | 'angle'
   | `add-${ShapeName}`;
 
 export interface DialResult {
@@ -175,6 +177,26 @@ export function shiftAlign(choice: TextChoice, steps: number): { align: TextAlig
   return { align, ops: [setLook(choice, 'align', align)] };
 }
 
+/** What turns: the frame with everything in it, or what is in it while the frame stays straight. */
+export type AnglePart = 'frame' | 'inside';
+export const ANGLE_KEY = { frame: 'turn', inside: 'tilt' } as const;
+
+/** Chosen words have no frame, so for them there is only one angle. */
+export const hasAngleParts = (choice: TextChoice): boolean => !isRange(choice.scope);
+
+export function textAngle(choice: TextChoice, part: AnglePart): number {
+  if (!isRange(choice.scope)) return choice.look[ANGLE_KEY[part]];
+  const { start, end } = turnedRange(choice.block.text, choice.start, choice.end);
+  return readAngle(attrMap(rangeStyle(choice.block.text, start, end).attrs).get('turn'));
+}
+
+/** Turns the chosen words, or the paragraph. Words that were turned together stay together. */
+export function turnText(choice: TextChoice, part: AnglePart, degrees: number): NoteOp {
+  const { block, start, end } = choice;
+  if (!isRange(choice.scope)) return { type: 'blockAttrs', id: block.id, patch: { [ANGLE_KEY[part]]: angleText(degrees) } };
+  return { type: 'range', id: block.id, ...turnedRange(block.text, start, end), patch: { attrs: { turn: angleText(degrees) } } };
+}
+
 /** The layers in the letters, bottom first. Without any, it is the plain color. */
 export function textFills(choice: TextChoice): string[] {
   const look = choice.scope === 'all' ? choice.sheet[styleOf(choice)] : choice.look;
@@ -216,7 +238,7 @@ function clearText(choice: TextChoice): NoteOp[] {
   const { block, scope } = choice;
   const words: NoteOp = { type: 'range', id: block.id, ...pick(markRange(choice)), patch: { bold: false, italic: false, attrs: none(WORD_KEYS) } };
   if (scope === 'all') return [patchLook(choice, none(STYLE_KEYS))];
-  if (scope === 'paragraph') return [words, patchLook(choice, none([...STYLE_KEYS, 'dropcap']))];
+  if (scope === 'paragraph') return [words, patchLook(choice, none([...STYLE_KEYS, ...ANGLE_KEYS, 'dropcap']))];
   return [words];
 }
 
@@ -290,7 +312,10 @@ export function textMenu(choice: TextChoice): DialMenu {
         id: 'align',
         label: 'Align',
         value: capital(align),
-        options: aligns.map((name) => ({ id: name, label: capital(name), checked: name === align })),
+        options: [
+          ...aligns.map((name): DialItem => ({ id: name, label: capital(name), checked: name === align })),
+          ...(choice.scope === 'all' ? [] : [{ id: 'angle', label: 'Angle', value: angleLabel(textAngle(choice, 'frame')) }]),
+        ],
       },
       {
         id: 'fill',
@@ -347,6 +372,8 @@ export function pickText(choice: TextChoice, item: string, option: string): Dial
       const patch = { dropcap: choice.dropCap ? (choice.look.dropCap ? null : 'off') : choice.look.dropCap === false ? null : true } as const;
       return { ops: [{ type: 'blockAttrs', id: block.id, patch }] };
     }
+    case 'align/angle':
+      return { command: 'angle' };
     case 'effects/clear':
       return { ops: clearText(choice) };
   }

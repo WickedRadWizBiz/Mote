@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseInline } from './inlineMarkdown';
-import { RangePatch, copyRange, insertAt, joinRich, parseRich, patchRange, plainText, rangeStyle, removeRange, visibleAt, writeWords } from './richText';
+import { RangePatch, copyRange, insertAt, joinRich, parseRich, patchRange, plainText, rangeStyle, removeRange, startsTurned, turnedRange, visibleAt, writeWords } from './richText';
 
 const CORPUS = [
   '',
@@ -208,4 +208,12 @@ test('paragraphs pasted into bold and colored words', () => {
 test('visibleAt counts what is seen before a place in the source', () => {
   assert.deepEqual([0, 3, 5, 10, 12, 18].map((at) => visibleAt('We **agree** today', at)), [0, 3, 3, 8, 8, 14]);
   assert.equal(visibleAt('## A [b :: color:rust] c', 99), 5);
+});
+
+test('turned words are found as a whole, without the spaces around them', () => {
+  const text = 'And [every _single_ evening :: turn:-7] it [does :: turn:-7] so.';
+  assert.deepEqual(turnedRange(text, 10, 16), { start: 4, end: 24 }); // From the word in the middle
+  assert.deepEqual(turnedRange(text, 24, 28), { start: 25, end: 27 });
+  assert.deepEqual(turnedRange(text, 28, 32), { start: 28, end: 32 });
+  assert.deepEqual([startsTurned('[A :: turn:4] word'), startsTurned('A [word :: turn:4]'), startsTurned('')], [true, false, false]);
 });

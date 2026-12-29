@@ -175,12 +175,13 @@ body, [contenteditable="true"], textarea, p {
 }
 
 .page-columns {
-  column-gap: 20px;
+  --gutter: 20px;
+  column-gap: var(--gutter);
   column-rule: 1px solid var(--rule);
 }
 
 @media (min-width: 768px) {
-  .page-columns { column-gap: 48px; }
+  .page-columns { --gutter: 48px; }
 }
 
 .page-guides {
@@ -322,6 +323,12 @@ body, [contenteditable="true"], textarea, p {
   -webkit-touch-callout: none;
 }
 
+/* The frame turns with everything in it. The box around it stays straight, and only counts where the frame is */
+.picture-box[data-turned] { pointer-events: none; }
+.picture-box[data-turned]:not([data-layer="under"]) > * { pointer-events: auto; }
+.picture-box[data-turned] > *,
+.pages-strip .picture-box[data-turned]::before { rotate: var(--turn); }
+
 .picture-select .picture-handle { pointer-events: auto; }
 
 .picture-select[data-inside] {
@@ -352,6 +359,28 @@ body, [contenteditable="true"], textarea, p {
 
 .picture-handle[data-handle="left"] { left: -25px; cursor: nesw-resize; }
 .picture-handle[data-handle="right"] { right: -25px; cursor: nwse-resize; }
+
+/* The handle that turns stands apart on a thin stem, below the corners of a small picture, too */
+.picture-handle[data-handle="turn"] {
+  left: calc(50% - 25px);
+  bottom: min(-75px, calc(50% - 99px));
+  cursor: grab;
+}
+
+.picture-handle[data-handle="turn"]::before {
+  content: '';
+  position: absolute;
+  top: -25px;
+  left: calc(50% - 1px);
+  width: 2px;
+  height: 36px;
+  background: var(--accent);
+}
+
+.picture-handle[data-handle="turn"][data-side="above"] { top: -75px; bottom: auto; }
+.picture-handle[data-handle="turn"][data-side="above"]::before { top: 39px; }
+.picture-handle[data-handle="turn"][data-side="inside"] { bottom: 14px; }
+.picture-handle[data-handle="turn"][data-side="inside"]::before { top: 39px; height: 25px; }
 
 /* -------------------------------------------------------------------------- Fixed pages */
 
@@ -463,7 +492,7 @@ body, [contenteditable="true"], textarea, p {
 .page-flow > .flow-spacer { pointer-events: none; }
 
 /* The columns begin at the top of the page too, with nothing in them there. Taps are for the head. */
-.page-head > :is(.mote-text, .page-block) {
+.page-head > :is(.mote-text, .page-block, .turned-text) {
   position: relative;
   z-index: 1;
 }
@@ -502,6 +531,37 @@ body, [contenteditable="true"], textarea, p {
   width: 2000px;
   visibility: hidden;
 }
+
+/* A turned paragraph and its straight box, see turnedText. Only the words can be touched, not the corners around them */
+.turned-text {
+  display: flow-root;
+  position: relative;
+  min-width: 120px; /* Or it would stand with no width beside a full line of spacers */
+  break-inside: avoid;
+  pointer-events: none !important;
+}
+
+.turned-text > .mote-text {
+  pointer-events: auto;
+  transition: none;
+}
+
+.turned-text[data-too-large] { display: contents; }
+.turned-text[data-too-large] > .mote-text { margin-bottom: var(--below) !important; }
+
+.turned-words {
+  display: inline-block;
+  max-width: 100%;
+  text-indent: 0;
+}
+
+/* It stands straight while it is typed in */
+.mote-text[data-editing],
+[data-editing] .turned-words { rotate: none !important; }
+
+/* The fill of a paragraph does not reach words that are turned in it, so they repeat it */
+.mote-fill .turned-words,
+.mote-fill :is(strong, em, .md-heading, [data-attrs]):has(> .turned-words) { background: inherit; }
 
 /* A block of its own between the paragraphs takes the room that the margins leave */
 .page-block {
@@ -647,6 +707,19 @@ body, [contenteditable="true"], textarea, p {
 
 .pages-strip .picture-handle[data-handle="left"] { left: min(calc(-24.5px / var(--scale)), calc(50% - 49px / var(--scale))); }
 .pages-strip .picture-handle[data-handle="right"] { right: min(calc(-24.5px / var(--scale)), calc(50% - 49px / var(--scale))); }
+.pages-strip .picture-handle[data-handle="turn"] { left: calc(50% - 24.5px / var(--scale)); bottom: min(calc(-74px / var(--scale)), calc(50% - 98px / var(--scale))); }
+.pages-strip .picture-handle[data-handle="turn"][data-side="above"] { top: calc(-74px / var(--scale)); bottom: auto; }
+.pages-strip .picture-handle[data-handle="turn"][data-side="inside"] { bottom: calc(14px / var(--scale)); }
+
+.pages-strip .picture-handle[data-handle="turn"]::before {
+  top: calc(-25px / var(--scale));
+  left: calc(50% - 1px / var(--scale));
+  width: calc(2px / var(--scale));
+  height: calc(36px / var(--scale));
+}
+
+.pages-strip .picture-handle[data-handle="turn"]:is([data-side="above"], [data-side="inside"])::before { top: calc(38px / var(--scale)); }
+.pages-strip .picture-handle[data-handle="turn"][data-side="inside"]::before { height: calc(25px / var(--scale)); }
 
 /* A phone held sideways: the pages from top to bottom, the bar beside them and the top bar put away */
 [data-top-hidden] header { visibility: hidden; }
@@ -990,6 +1063,9 @@ body, [contenteditable="true"], textarea, p {
 [data-actions] .mote-notice {
   margin-bottom: 52px;
 }
+
+[data-angling] .mote-notice { margin-bottom: 128px; }
+[data-sideways][data-angling] .mote-notice { margin-bottom: 64px; }
 
 .mote-notice {
   position: fixed;
@@ -1549,7 +1625,124 @@ body, [contenteditable="true"], textarea, p {
   .shape-line > span { inset: 0 calc(50% - var(--thickness) / 2); }
 }
 
-:is(.mote-bar, .text-actions, .sheet, .fill-panel) button:focus-visible {
+/* The angle strip stands on the bottom bar like the fill panel */
+[data-angling] main { padding-bottom: 260px; }
+
+.angle-strip {
+  position: fixed;
+  inset: auto 0 calc(56px + env(safe-area-inset-bottom));
+  z-index: 45;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 6px 12px;
+  border-radius: 24px 24px 0 0;
+  background: var(--sheet);
+  color: var(--control-ink);
+  box-shadow: 0 -8px 32px rgba(50, 30, 10, 0.18);
+  outline: none;
+  font: 500 15px/1.2 'Plus Jakarta Sans', system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  animation: sheet-in 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.angle-strip button { cursor: pointer; touch-action: manipulation; }
+.angle-strip button:disabled { opacity: 0.35; }
+.angle-done { grid-column: 3; }
+
+.angle-ruler {
+  --tick: calc(5 * var(--degree));
+  position: relative;
+  grid-column: 1 / -1;
+  height: 58px;
+  overflow: hidden;
+  border-radius: 12px;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+  background:
+    linear-gradient(to right, currentColor 2px, transparent 2px) calc(50% + var(--at) + 1.5 * var(--tick) - 1px) 100% / calc(3 * var(--tick)) 22px repeat-x,
+    linear-gradient(to right, var(--control-muted) 1px, transparent 1px) calc(50% + var(--at) + 0.5 * var(--tick) - 0.5px) 100% / var(--tick) 12px repeat-x;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+/* The mark in the middle, and the ends of the ruler, which run out */
+.angle-ruler::before {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: calc(50% - 2px);
+  z-index: 1;
+  width: 4px;
+  height: 28px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.angle-ruler::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, var(--sheet), transparent 22% 78%, var(--sheet));
+}
+
+.angle-ruler:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.angle-ruler span {
+  position: absolute;
+  top: 10px;
+  color: var(--control-muted);
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+
+.angle-ruler output {
+  position: absolute;
+  inset: 3px 0 auto;
+  font: 600 20px/1.2 'Plus Jakarta Sans', system-ui, sans-serif;
+  text-align: center;
+}
+
+.angle-ruler output[data-even] { color: var(--accent); }
+
+.angle-parts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-radius: 14px;
+  background: var(--control);
+}
+
+.angle-parts button { min-height: 48px; border-radius: 14px; }
+
+.angle-parts [aria-selected="true"] {
+  background: var(--hub);
+  color: var(--hub-ink);
+}
+
+/* Sideways in one line, over the pages only */
+[data-sideways] .angle-strip {
+  right: var(--side);
+  bottom: 0;
+  left: var(--side);
+  display: flex;
+  max-width: 640px;
+  padding-bottom: calc(6px + env(safe-area-inset-bottom));
+}
+
+[data-sideways] .angle-strip .fill-button { flex: none; }
+[data-sideways] .angle-ruler { flex: 1; order: 1; }
+[data-sideways] .angle-done { order: 2; }
+[data-sideways] .angle-parts button { padding: 0 14px; }
+
+:is(.mote-bar, .text-actions, .sheet, .fill-panel, .angle-strip) button:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: -3px;
 }
@@ -1640,6 +1833,7 @@ body, [contenteditable="true"], textarea, p {
   .sheet,
   .sheet-shade,
   .fill-panel,
+  .angle-strip,
   .mote-notice,
   .page-grid { animation: none; }
 }

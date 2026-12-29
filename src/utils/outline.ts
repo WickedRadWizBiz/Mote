@@ -1,5 +1,6 @@
 /** The outline of a picture's subject, for text that follows it. */
 
+import { reachBetween, turnedSize } from './angles';
 import { Outline, STEP } from './pageFlow';
 
 const SOLID = 32; // Fainter pixels, such as a soft shadow, do not push the text away
@@ -18,9 +19,13 @@ export function outlineFromAlpha(alpha: ArrayLike<number>, w: number, h: number,
     }
     return first < 0 ? null : [(first * size.width) / w, ((last + 1) * size.width) / w];
   });
-  const rowHeight = size.height / h;
+  return growOutline(spans, size.height, pad);
+}
 
-  return Array.from({ length: Math.ceil((size.height + 2 * pad) / STEP) }, (_, i) => {
+/** Puts space around rows of equal height, and reads them in the strips of an outline. */
+function growOutline(spans: ([number, number] | null)[], height: number, pad: number): Outline {
+  const rowHeight = height / spans.length;
+  return Array.from({ length: Math.ceil((height + 2 * pad) / STEP) }, (_, i) => {
     const [top, bottom] = [i * STEP - pad, (i + 1) * STEP - pad];
     let [left, right] = [Infinity, -Infinity];
     spans.forEach((span, y) => {
@@ -32,4 +37,13 @@ export function outlineFromAlpha(alpha: ArrayLike<number>, w: number, h: number,
     });
     return right > left ? [left, right] : null;
   });
+}
+
+/** The outline of a turned frame, counted from the straight box around it. */
+export function turnedOutline(width: number, height: number, degrees: number, pad: number): Outline {
+  const around = turnedSize({ width, height }, degrees);
+  const frame = { x: (around.width - width) / 2, y: (around.height - height) / 2, width, height };
+  const rows = Math.max(1, Math.ceil(around.height / 2));
+  const spans = Array.from({ length: rows }, (_, i) => reachBetween(frame, degrees, (i * around.height) / rows, ((i + 1) * around.height) / rows));
+  return growOutline(spans, around.height, pad);
 }

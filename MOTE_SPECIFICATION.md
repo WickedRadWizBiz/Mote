@@ -177,7 +177,8 @@ Space was never empty.
 | `![alt :: attrs](url)` | A picture. `photo:<id>` is a photo stored on this device. `shape:box`, `shape:circle` and `shape:line` are drawn instead and take the same attributes. |
 
 - **Styles**: `headline`, `intro`, `body`, `quote`, `caption`, `byline`. Text without a `/text` line is body.
-- **Text attributes**: `size`, `weight`, `lines`, `letters` and `words` (space between letters and words, in em), `align`, `color:<swatch>`, `dropcap` / `dropcap:off`, `fill:<layer>`. Words allow `size`, `weight`, `letters`, `words`, `color` and `fill`.
+- **Text attributes**: `size`, `weight`, `lines`, `letters` and `words` (space between letters and words, in em), `align`, `color:<swatch>`, `dropcap` / `dropcap:off`, `fill:<layer>`. Words allow `size`, `weight`, `letters`, `words`, `color`, `fill` and `turn`.
+- **Angles**: `turn:<degrees>` turns the whole frame with everything in it, `tilt:<degrees>` what is in it while the frame stays straight. Clockwise, from `-180` to `180`, to a tenth of a degree, left out when straight. Both may be set together. Pictures and `/text` lines take both, shapes and `[words :: turn:-8]` only `turn`, and `/style` neither (section 4.8).
 - **Fill layers**, bottom first: `fill:rust`, `fill:sand to rose 160deg`, `fill:texture linen` (`paper`, `linen`, `grain`, `halftone`) or `fill:<picture url>`, each with an opacity at the end when it is not full, as in `fill:rust 40%`. They show through letters, lie over a picture, fill a shape, or lie behind the whole page. A single full color on text is written as `color:`.
 - **Marks of a layout**: `by:layout.<note>.<sums>` and `was:<attributes>` on a `/page`, `/text` or picture line say what a starter layout wrote there and what stood there before, so that another layout can take back exactly that (section 4.6). Nothing is drawn for them, and a line on which nothing else is left goes away.
 - **Lookalikes stay text**: a line such as `/page is a word`, or brackets without a known attribute, is ordinary prose. Only a line that is nothing but a picture is a picture, so a picture followed by words stays text. Addresses may hold balanced parentheses.
@@ -254,6 +255,18 @@ Space was never empty.
 - With a cover, the first page stands alone on the right, so pages 2 and 3 are seen together. Without one, pages 1 and 2 are.
 - The first layout of a note turns both on. Pages sheet → Page numbers: Off, Number or With title.
 
+### 4.8 Angles
+Words and pictures can stand at any angle, together with their frame (`turn`) or inside it (`tilt`).
+
+- **Turned pictures**: The place on the grid is that of the straight frame, which turns about its middle. On fixed pages the lines follow the sides of the turned frame with `12px` between them, and on the scrolling page the same with `shape-outside`. `wrap:jump` keeps the whole height of the turned frame free. The corner handles grow the frame along its own sides, and the corner across stays where it is. On fixed pages such a frame may start up to one column outside the margins, and it ends at the edge of its page. Without a place, in a column, it gets as large as the column allows. From edge to edge (`bleed`) a frame does not turn.
+- **Tilted pictures** are enlarged just enough that no corner of the frame stays empty. Crop and zoom go on top, and a drag inside goes the way of the finger. With `fit:contain` the picture keeps its size.
+- **Turned paragraphs** keep the width of their column for breaking lines and turn about the middle of their words. They stand in one piece, never break over a page or column, and keep the height free that they reach, so they cover no other line. Sideways they may reach into the margin, but not over the edge of the page. One that is too large for the page at an angle is left as it was, and a message says so. If its words get too many later, it stands straight.
+- **Tilted paragraphs**: Text has no visible frame, so inside its frame means between the sides of its column. The lines get shorter until the tilted words fit there.
+- **Turned words** in a line stand in one piece and turn about their middle. The line keeps its height. Words that were turned together are turned on together. More words than fit in a line are turned as the paragraph.
+- **While it is typed in**, turned text stands straight in the same place. Taps, marks, the dial and dragging the spacing work on it as it stands, along the turned line.
+- An angle belongs to its paragraph: `Enter` starts a straight one, another style keeps the angle, and Clear takes it away. Starter layouts leave angles alone. The PDF shows them as the screen does.
+- **Light snap** (`angles.ts`): The angle that is shown is a function of the angle of the finger alone. Within `4°` of every `15°`, and `6°` of straight and upright, it bends smoothly toward that angle and rests on it for `1.5°` or `2.2°` to each side. It never jumps or turns back, so every angle can be reached. With `snap:off` on a picture nothing pulls.
+
 ---
 
 ## 5. Inline Editing & Gesture Text Selection Model
@@ -279,6 +292,8 @@ Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw E
 | **Drag a selected picture or handle** | Movement `> 8px` | Moves or resizes it. More fingers coming or going do not end the drag. An unselected picture scrolls with the page. |
 | **Double-tap a picture** | 2nd tap within `400ms` | Goes inside the frame: dragging moves the picture, the corner handles and pinching zoom it. A tap outside leaves. |
 | **Triple-tap a picture** | 3rd tap within `400ms` | Turns snapping to the grid on or off, and changes nothing else. |
+| **Drag the round handle** | Below the middle of a selected picture, or above it or in it where there is no room | Turns the frame around its middle, with everything in it. Inside the frame (after a double tap) it turns the picture. A pill names the angle. |
+| **Twist two fingers on a selected picture** | More than `6°` | Turns the frame. Inside it, the picture turns and zooms at once. |
 | **Swipe on fixed pages** | Sideways, at once | Turns the page, or both pages of a view. |
 | **Drag a picture to the side of the screen** | Rest within `30px` of the side for `500ms`, on fixed pages | Turns the page under the picture. Letting go puts it there, also in another section. No page goes away meanwhile. |
 | **Tap an empty fixed page** | | Starts a paragraph there. |
@@ -293,7 +308,7 @@ Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw E
 - If a range appears anyway, it becomes the mark and the browser's own is removed at once, but not while the keyboard composes or changes text.
 - Raw Edit, fields, the mouse and the keyboard keep their own selection and menus.
 
-**Cut, Copy and Paste** stand in a row above the bottom bar or the keyboard (`48px` tall), once the taps are over. With only a cursor there is just Paste, until something is typed. Copy writes plain words. Pasting them back inside Mote keeps their formatting. Words put into formatted text take over its look. Bold, italic and color end before a paragraph break and begin again after it, and joining two paragraphs makes them one again. Each is one step to undo. Where the browser refuses the clipboard, a message says so and names the keyboard's paste button. Typing, on the screen or on a real keyboard, replaces marked words.
+**Cut, Copy, Paste and Angle** stand in a row above the bottom bar or the keyboard (`48px` tall), once the taps are over. Angle opens the angle strip (section 6.3) for the marked words. With only a cursor there is just Paste, until something is typed. Copy writes plain words. Pasting them back inside Mote keeps their formatting. Words put into formatted text take over its look. Bold, italic and color end before a paragraph break and begin again after it, and joining two paragraphs makes them one again. Each is one step to undo. Where the browser refuses the clipboard, a message says so and names the keyboard's paste button. Typing, on the screen or on a real keyboard, replaces marked words.
 
 Word, sentence and paragraph boundaries are found in the visible text, with Unicode word characters `[\p{L}\p{N}_'-]`.
 
@@ -306,7 +321,7 @@ Word, sentence and paragraph boundaries are found in the visible text, with Unic
 - After adding a picture on a page: "Drag it to the side of the screen for another page"
 
 ### 5.2 Undo
-One history of whole-note source text covers typing, layout and Raw Edit, so Undo restores the exact source. Typing in one paragraph is grouped until a `1s` pause, another paragraph or `40` characters. A dial gesture, a drag, or a change in the Fill panel is one step. `Ctrl/Cmd+Z`, `Shift+Z` and `Y` and the phone keyboard's own undo use the same history, which starts over when another note is opened.
+One history of whole-note source text covers typing, layout and Raw Edit, so Undo restores the exact source. Typing in one paragraph is grouped until a `1s` pause, another paragraph or `40` characters. A dial gesture, a drag, a turn, or a change in the Fill panel is one step. `Ctrl/Cmd+Z`, `Shift+Z` and `Y` and the phone keyboard's own undo use the same history, which starts over when another note is opened.
 
 ### 5.3 Background vs. Prose Pointer Arbitrage
 - The hydrodynamic `<canvas>` uses `pointer-events: none` so it **never** intercepts text clicks, drags, or hold gestures.
@@ -328,8 +343,8 @@ Holding text, a picture, large words or empty page opens a dial of up to six wed
 
 | Dial | Wedges and options |
 | :--- | :--- |
-| **Text** | **Style** (six styles) · **Size** (Smaller, Bigger, Lighter, Bolder, Reset) · **Spacing** (Lines, Letters and Reset for a word; Lines, Words and Letters for more) · **Align** (Left, Center, Right, Justify) · **Fill** · **Effects** (Bold, Italic, Drop cap, Clear) |
-| **Picture** | **Fit** (Fill frame, Whole, Move inside, Bigger, Smaller, Reset) · **Wrap** (Beside, Above and below, on fixed pages also Outline) · **Layer** (In text, Behind, In front, Fade, Blur, Blend) · **Fill** · **Frame** (Square, Rounded, Circle, Line, Snap, Soft edge) · **Swap** (From phone, From address, Describe, Remove) |
+| **Text** | **Style** (six styles) · **Size** (Smaller, Bigger, Lighter, Bolder, Reset) · **Spacing** (Lines, Letters and Reset for a word; Lines, Words and Letters for more) · **Align** (Left, Center, Right, Justify, Angle) · **Fill** · **Effects** (Bold, Italic, Drop cap, Clear) |
+| **Picture** | **Fit** (Fill frame, Whole, Move inside, Bigger, Smaller, Reset) · **Wrap** (Beside, Above and below, on fixed pages also Outline) · **Layer** (In text, Behind, In front, Fade, Blur, Blend) · **Fill** · **Frame** (Square, Rounded or Circle, whichever two are not in use, Line, Angle, Snap, Soft edge) · **Swap** (From phone, From address, Describe, Remove) |
 | **Shape** | **Fill** · **Wrap** · **Layer** (without Blur) · **Frame** · **Shape** (Box, Circle, Line, Describe, Remove) |
 | **Large words** (`/clip`, `/punch`) | **Words** · **Fill** · **Move** (Up, Down) · **Remove** |
 | **Page** | **Picture** · **Shape** (Box, Circle, Line) · **Fill** · **Columns** · **Grid** · **Layout** (opens the sheet with small drawings of all five) |
@@ -344,7 +359,15 @@ Fill opens a panel in the lower part of the screen, above the Mote Bar, with wha
 - **Opacity**: Shows live and is saved on letting go. New layers over pictures and behind the page start see-through.
 - **Done**, `Escape` or a tap on the page closes it.
 
-### 6.3 The Mote Bar
+### 6.3 The Angle Strip
+**Angle** on the dial (Align for text, Frame for pictures and shapes) or beside Cut, Copy and Paste opens a low strip above the Mote Bar, with what is being turned in view above it.
+
+- **Ruler**: Drag it sideways with one thumb, `5px` for a degree. The angle stands in the middle, to a tenth of a degree below `10°`. Long ticks and numbers stand every `15°`, where it settles lightly. It shows live and is saved on letting go.
+- **Frame | Words** for a paragraph and **Frame | Picture** for a picture say what turns. Marked words, shapes and pictures from edge to edge have only one angle. For a picture, the handles go along with the switch.
+- **Reset** makes that part straight. **Done**, `Escape` or a tap on the page closes the strip.
+- The ruler stands above the buttons, and on a phone held sideways in one line with them. It is a `slider` with a spoken value. Arrow keys turn by `1°`, with `Shift` by `15°`.
+
+### 6.4 The Mote Bar
 A `56px` bar at the bottom, plus the safe area, with three words and no icons:
 
 ```
@@ -361,7 +384,7 @@ A `56px` bar at the bottom, plus the safe area, with three words and no icons:
 | Interaction | Pattern |
 | :--- | :--- |
 | Moving across wedges, one step of a live value or of spacing | `4ms` |
-| Picture snaps to a new place, alignment snaps, a dial level opens, Undo | `8ms` |
+| Picture snaps to a new place, an angle settles on a multiple of `15°`, alignment snaps, a dial level opens, Undo | `8ms` |
 | Live value or spacing takes over | `12ms` |
 | Dial opens, word selected, Redo by holding | `14ms` |
 | Sentence selected | `18ms` |
@@ -534,6 +557,7 @@ Pure computational logic is decoupled from React components for deterministic un
 - **Note Model Module**: `parseNote`, `joinNote`, `applyOp`, `reconcile`, plus `attrs`, `richText`, `styles`, `pictures`, `fills` and `noteHistory`
 - **Page Layout Module**: `rectFor`, `placeFor`, `pictureLayout`, `dialShape`, `slideTo`, `wedgeAt`, `turnDelta`, `spacingLanes`, with dial menus as data in `dialMenus` (text) and `pictureMenus` (pictures, shapes, large words, page)
 - **Fixed Pages Module**: `bandsForColumn`, `pageCount`, `pageRect`, `pagePlaceFor`, `fitPages`, `outlineFromAlpha`, `typingScale`, `zoomPages`, `rememberTurn`
+- **Angles Module**: `snapAngle`, `turnedBy`, `readAngle`, `angleText`, `turnedRect`, `resizeTurned`, `reachBetween`, with `turnedOutline` for the text around a turned frame
 - **Magazine Module**: `applyLayout`, `markAttrs`, `takeBackAttrs`, `estimateLines`, `foliosFor`, `pairsFor`
 - **Musical Scales & Acoustic Categorizer**: `noteToFreq`, `getSolarScale`, `categorizeChar`
 
@@ -565,20 +589,20 @@ Pure computational logic is decoupled from React components for deterministic un
 
 ## 13. Verification, Automated Test Suite & Known Hardening Items
 
-### Automated Unit Test Coverage (205/205 Passing)
+### Automated Unit Test Coverage (228/228 Passing)
 Run via `npm test`:
 - **Solar Math (`7 tests`)**: Published sunrise/sunset times for five cities, a June day in San Francisco, time zone to coordinates, independence from the device clock zone, noon/midnight elevation bounds, phase threshold mapping, Daylight/Night/Dynamic pigment specs.
 - **Ripple Physics (`4 tests`)**: Active typing suppression, radial outward swell displacement, inner-zone micro-tracking boost, expired ripple pruning.
 - **Markdown & Z-Axis Parser (`11 tests`)** and **Inline Markdown (`6 tests`)**: Image shorthand, slash commands, titles, prose that round-trips without loss, bold and headings.
 - **Audio Scales & Keystrokes (`3 tests`)**: `A4 = 440Hz` / `C4 ≈ 262Hz` accuracy, Daylight/Night LPF & scale specs, vowel vs. consonant vs. punctuation acoustic classification.
 - **Gesture Selection (`4 tests`)**: Unicode word boundary detection, sentence punctuation boundary resolution, double-newline paragraph extraction.
-- **Saved Format (`65 tests`)**: `attrs` (6), `richText` (18), `noteModel` (32), `noteHistory` (4) and `fills` (5): lossless round trips, repeated attributes, edits that change only their own lines, lookalikes that stay prose, block identity, sections, undo grouping.
-- **Layout & Dial (`73 tests`)**: `styles` (6), `pictures` (7), `pageGrid` (4), `pageFlow` (16), `dialGeometry` (11), `dialMenus` (12), `pictureMenus` (13), `pageTurns` (2) and `hints` (2): color contrast, picture attributes, snapping, wedge choice at every edge and against the spacing lane, circling, what each dial choice writes, room for text on fixed pages, outlines, hints that show once.
-- **Magazine (`32 tests`)**: `layouts` (23), `layoutMarks` (4) and `folios` (5): every layout on every kind of note keeps the words and their order and gives the same result when chosen twice. Every layout after every other gives the same as on the first note, also with changes by a person in between, which stay. Page numbers, their sides, running titles.
+- **Saved Format (`68 tests`)**: `attrs` (6), `richText` (19), `noteModel` (34), `noteHistory` (4) and `fills` (5): lossless round trips, repeated attributes, edits that change only their own lines, lookalikes that stay prose, block identity, sections, undo grouping.
+- **Layout & Dial (`91 tests`)**: `styles` (7), `pictures` (8), `pageGrid` (4), `pageFlow` (18), `dialGeometry` (11), `dialMenus` (16), `pictureMenus` (15), `angles` (8), `pageTurns` (2) and `hints` (2): color contrast, picture attributes, snapping, wedge choice at every edge and against the spacing lane, circling, what each dial choice writes, room for text on fixed pages, outlines, the light snap of angles, turned frames and their corners, hints that show once.
+- **Magazine (`34 tests`)**: `layouts` (25), `layoutMarks` (4) and `folios` (5): every layout on every kind of note keeps the words and their order and gives the same result when chosen twice. Every layout after every other gives the same as on the first note, also with changes by a person in between, which stay. Page numbers, their sides, running titles.
 
 ### Known Polish & Hardening Items for Next Iterations
 1. **True Per-Word Ripple Geometry**: Measuring real DOM `Range.getClientRects()` or tokenized word spans (while preserving `contentEditable` stability) will elevate rigid-body surface-tension drift from paragraph blocks to individual floating words.
 2. **True Continuous OKLab Interpolation**: Replacing discrete solar phase stops with continuous OKLab `L, a, b` blending across `-18°` to `+65°` solar elevation.
 3. **Optional Backspace Lock in Drift Mode**: Adding a toggleable Backspace guard in Drift Mode to match the PRD's full "Inner Critic" suppression.
 4. **Two-Finger Pinch / `Space + Cmd` Pan-Inside-Glyph**: Extending pointer drag inside `/clip` glyphs to support multi-touch pinch zoom and `Space + Cmd/Ctrl` precision panning.
-5. **Real Phone Pass**: Android's own long-press menu, the on-screen keyboard, two-finger gestures, clipboard permission and haptics can only be checked on a real phone, as can iPhone Safari, including fixed pages there. The same goes for the paper size of Android's "Save as PDF" and for printing on iPhone.
+5. **Real Phone Pass**: Android's own long-press menu, the on-screen keyboard, two-finger gestures and twists, clipboard permission and haptics can only be checked on a real phone, as can iPhone Safari, including fixed pages there. The same goes for the paper size of Android's "Save as PDF" and for printing on iPhone.

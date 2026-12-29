@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  Obstacle, PAGE, TEXT_HEIGHT, bandsForColumn, columnBox, columnsPerPage, fitPages, freePlaceOnPage, pageCount, pagePlaceFor, pageRect, roomAbove, textWidth, typingScale, zoomPages,
+  Obstacle, PAGE, STEP, TEXT_HEIGHT, bandsForColumn, columnBox, columnsPerPage, fitPages, freePlaceOnPage, pageCount, pagePlaceFor, pageRect, roomAbove, textWidth, typingScale, zoomPages,
 } from './pageFlow';
-import { outlineFromAlpha } from './outline';
+import { cornersOf, turnedSize } from './angles';
+import { outlineFromAlpha, turnedOutline } from './outline';
 
 const SETS = ['1', '2', '3', '62/38'];
 const box = (more: Partial<Obstacle> = {}): Obstacle => ({ page: 0, rect: { x: 36, y: 144, width: 216, height: 96 }, wrap: 'box', ...more });
@@ -172,4 +173,29 @@ test('below a picture that fills the top of the page there is a free line', () =
   const picture = box({ rect: { x: 0, y: 0, width: 528, height: 240 }, wrap: 'jump' });
   assert.equal(bandsForColumn(0, '1', [picture])[0].height, 240 + 6 - PAGE.top);
   assert.equal(bandsForColumn(0, '1', [{ ...picture, isAtTop: true }])[0].height, 240 + 24 - PAGE.top);
+});
+
+test('text follows the sides of a turned frame', () => {
+  const [width, height, degrees, pad] = [200, 100, 30, 12];
+  const outline = turnedOutline(width, height, degrees, pad);
+  const around = turnedSize({ width, height }, degrees);
+  assert.equal(outline.length, Math.ceil((around.height + 2 * pad) / STEP));
+  const middle = outline[Math.floor(outline.length / 2)]!;
+  const upper = outline[4]!;
+  assert.ok(upper[0] > middle[0] && upper[1] < around.width + pad); // The corners are cut
+  assert.ok(Math.min(...outline.flatMap((span) => (span ? [span[0]] : []))) <= -pad + 2);
+  assert.ok(outline.every((span) => !span || (span[0] >= -pad - 1 && span[1] <= around.width + pad + 1)));
+  // Every point of the frame lies in the outline of its strip
+  for (const { x, y } of cornersOf({ x: (around.width - width) / 2, y: (around.height - height) / 2, width, height }, degrees)) {
+    const span = outline[Math.floor((y + pad) / STEP)]!;
+    assert.ok(span[0] <= x && span[1] >= x, `${x},${y}`);
+  }
+});
+
+test('a turned picture may reach past the grid, others may not', () => {
+  const rect = { x: PAGE.side - 60, y: 240, width: 216, height: 96 };
+  assert.equal(pagePlaceFor(rect, false).col, 1);
+  const place = pagePlaceFor(rect, false, 1);
+  assert.ok(place.col < 1 && place.col >= 0);
+  assert.ok(Math.abs(pageRect(place).x - rect.x) < 1);
 });

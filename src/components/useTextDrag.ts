@@ -1,7 +1,9 @@
 import { RefObject, useEffect, useEffectEvent, useState } from 'react';
+import { turnPoint } from '../utils/angles';
 import { vibrate } from '../utils/haptics';
 import { NoteOp } from '../utils/noteModel';
 import { TextTarget, selectionAt, selectionTarget, textAt } from './pageTargets';
+import { angleAt } from './turnedText';
 import { HOLD_SLOP } from './useHold';
 
 const ALIGN_STEP = 60; // Pixels that two fingers travel from one alignment to the next
@@ -36,8 +38,8 @@ export function useTextDrag(ref: RefObject<HTMLElement | null>, options: TextDra
   useEffect(() => {
     const page = ref.current;
     if (!page) return;
-    let press: { el: HTMLElement; range: Range; x: number; y: number } | null = null;
-    let spacing: { target: TextTarget; axis: 'x' | 'y'; x: number; y: number } | null = null;
+    let press: { el: HTMLElement; range: Range; x: number; y: number; angle: number } | null = null;
+    let spacing: { target: TextTarget; axis: 'x' | 'y'; x: number; y: number; angle: number } | null = null;
     let align: { id: string; x: number } | null = null;
     let shown: { label: string; ops: NoteOp[] } | null = null;
 
@@ -61,22 +63,24 @@ export function useTextDrag(ref: RefObject<HTMLElement | null>, options: TextDra
       const el = textAt(e.target);
       if (!el || !e.isPrimary || e.button !== 0 || e.shiftKey) return;
       const range = selectionAt(el, e.clientX, e.clientY)?.cloneRange();
-      press = range ? { el, range, x: e.clientX, y: e.clientY } : null;
+      press = range ? { el, range, x: e.clientX, y: e.clientY, angle: angleAt(range.startContainer) } : null;
     };
+    /** How far the finger went along the lines, which may be turned, and across them. */
+    const way = (from: { x: number; y: number; angle: number }, e: PointerEvent) => turnPoint({ x: e.clientX - from.x, y: e.clientY - from.y }, { x: 0, y: 0 }, -from.angle);
     const start = (at: NonNullable<typeof press>, axis: 'x' | 'y') => {
       const target = selectionTarget(at.el, at.range);
       press = null;
-      if (resolve({ kind: 'spacing', target, axis, distance: 0 })) spacing = { target, axis, x: at.x, y: at.y };
+      if (resolve({ kind: 'spacing', target, axis, distance: 0 })) spacing = { target, axis, x: at.x, y: at.y, angle: at.angle };
     };
     const move = (e: PointerEvent) => {
       if (!e.isPrimary || isHeld()) return;
       if (press) {
-        const [dx, dy] = [e.clientX - press.x, e.clientY - press.y].map(Math.abs);
-        if (Math.hypot(dx, dy) > HOLD_SLOP) start(press, dx >= dy ? 'x' : 'y');
+        const { x, y } = way(press, e);
+        if (Math.hypot(x, y) > HOLD_SLOP) start(press, Math.abs(x) >= Math.abs(y) ? 'x' : 'y');
       }
       if (!spacing) return;
       const { target, axis } = spacing;
-      const distance = axis === 'x' ? e.clientX - spacing.x : e.clientY - spacing.y;
+      const distance = way(spacing, e)[axis];
       show({ kind: 'spacing', target, axis, distance }, e.clientX, e.clientY);
     };
     const up = (e: PointerEvent) => {

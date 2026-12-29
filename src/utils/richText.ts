@@ -3,10 +3,10 @@
  * Pure string functions. Offsets passed to patchRange count visible text only, without any marks.
  */
 
-import { AttrPatch, isAttrList, patchAttrs } from './attrs';
+import { AttrPatch, attrMap, isAttrList, patchAttrs } from './attrs';
 import { getHeadingLevel, parseInline } from './inlineMarkdown';
 
-export const WORD_KEYS: ReadonlySet<string> = new Set(['size', 'weight', 'letters', 'words', 'color', 'fill']);
+export const WORD_KEYS: ReadonlySet<string> = new Set(['size', 'weight', 'letters', 'words', 'color', 'fill', 'turn']);
 
 export interface RichRun {
   text: string;
@@ -503,6 +503,21 @@ export function joinRich(a: string, b: string): string {
     }
   }
   return a + b;
+}
+
+/** Whether the first words are turned. They stand in a box of their own, so they have no drop cap. */
+export const startsTurned = (text: string): boolean => attrMap(parseRich(splitPieces(text)[0]?.text ?? '')[0]?.attrs ?? '').has('turn');
+
+/** The words from start to end without the spaces around them, with all words that were turned together with them. */
+export function turnedRange(text: string, start: number, end: number): { start: number; end: number } {
+  const turns = splitPieces(text).flatMap((piece) => parseRich(piece.text).flatMap((run) => Array<string>(run.text.length).fill(String(attrMap(run.attrs).get('turn') ?? ''))));
+  const letters = plainText(text);
+  let [from, to] = [start, Math.min(end, letters.length)];
+  while (from < to && isBlank(letters[from])) from++;
+  while (to > from && isBlank(letters[to - 1])) to--;
+  while (from > 0 && turns[from] && turns[from - 1] === turns[from]) from--;
+  while (to < letters.length && turns[to - 1] && turns[to] === turns[to - 1]) to++;
+  return { start: from, end: to };
 }
 
 /** What the range has in common, for showing the current choice. */

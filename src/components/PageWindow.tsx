@@ -34,6 +34,8 @@ export function copyPage(strip: HTMLElement, page: number): HTMLElement {
     Object.assign(style, { left: `${parseFloat(style.left) - left}px`, width: `${parseFloat(style.width) + left + right}px` });
     for (const name of ['--cut-left', '--cut-right']) style.removeProperty(name);
   }
+  // The window or the paper cuts what is left of a turned picture
+  for (const { style } of copy.querySelectorAll<HTMLElement>('.picture-frame')) style.removeProperty('clip-path');
   // The whole page, not the part of it that is shown on the screen
   const own = copy.querySelector<HTMLElement>('.paper')!;
   Object.assign(own.style, { left: `${page * PAGE.width}px`, width: `${PAGE.width}px` });

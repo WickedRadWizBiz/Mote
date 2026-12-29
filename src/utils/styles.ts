@@ -2,6 +2,7 @@
  * The six text styles, how a note changes them, and the color swatches that follow the theme.
  */
 
+import { readAngle } from './angles';
 import { attrList, attrMap } from './attrs';
 import { StyleLine, StyleName, parseTextLine } from './directives';
 import { SolarPalette } from './solarMath';
@@ -28,6 +29,8 @@ export interface ResolvedText extends TextLook {
   italic: boolean;
   dropCap: boolean | null; // null: not said, so only the first body paragraph gets one
   own: Set<string>; // What the block sets itself, over its style
+  turn: number; // Of the whole block, degrees
+  tilt: number; // Of the words inside their column
 }
 
 export type StyleSheet = Record<StyleName, TextLook>;
@@ -105,6 +108,8 @@ export function resolveText(sheet: StyleSheet, attrsLine: string): ResolvedText 
     italic: style === 'quote',
     dropCap: dropCap === undefined ? null : dropCap !== 'off',
     own: new Set(Object.keys(own)),
+    turn: readAngle(attrs.get('turn')),
+    tilt: readAngle(attrs.get('tilt')),
   };
 }
 

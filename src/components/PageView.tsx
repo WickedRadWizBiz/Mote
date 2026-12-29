@@ -7,13 +7,15 @@
  */
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { clipTurned, turnedRect } from '../utils/angles';
 import { parseTextLine } from '../utils/directives';
 import { boxFill } from '../utils/fills';
 import { coversFolio, foliosFor, noteTitle } from '../utils/folios';
 import { layoutOf, needsPicture } from '../utils/layouts';
 import { ParsedDocument, readMask } from '../utils/markdownParser';
 import { Block, Section } from '../utils/noteModel';
-import { CAPTION_GAP, Obstacle, PAGE, PAGE_GRID, STEP, pageRect } from '../utils/pageFlow';
+import { turnedOutline } from '../utils/outline';
+import { CAPTION_GAP, Obstacle, PAGE, PAGE_GRID, STEP, WRAP_PAD, pageRect } from '../utils/pageFlow';
 import { Rect } from '../utils/pageGrid';
 import { readPage } from '../utils/pictureMenus';
 import { Picture, readPicture } from '../utils/pictures';
@@ -90,8 +92,11 @@ export const PageView: React.FC<PageViewProps> = (props) => {
   );
   const placed = pictures.filter(({ picture }) => picture.page !== null);
   const placeOf = (picture: Picture) => ({ ...picture, rows: picture.rows ?? 10 });
+  const frameOf = (picture: Picture) => pageRect(placeOf(picture), picture.bleed);
+  /** What it covers: a turned picture needs another box than its straight frame. */
+  const coverOf = (picture: Picture) => turnedRect(frameOf(picture), picture.turn);
   const framed = ({ picture }: Placed) => {
-    const { width, height } = pageRect(placeOf(picture), picture.bleed);
+    const { width, height } = frameOf(picture);
     return { picture, src: photos.src(picture.url), width, height };
   };
   const inText = placed.filter(({ picture }) => picture.layer === 'text');
@@ -103,7 +108,8 @@ export const PageView: React.FC<PageViewProps> = (props) => {
       : inText.flatMap((item) => {
           const block = item.section === section ? own[own.indexOf(item.block) + 1] : undefined;
           if (block?.kind !== 'text' || parseTextLine(block.attrsLine).style !== 'caption') return [];
-          const { x, y, width, height } = pageRect(placeOf(item.picture), item.picture.bleed);
+          const { x, width } = frameOf(item.picture);
+          const { y, height } = coverOf(item.picture);
           const [left, right] = [Math.max(x, PAGE.side), Math.min(x + width, PAGE.width - PAGE.side)];
           const isAbove = y + height > PAGE.height - PAGE.bottom - CAPTION_ROOM;
           const tall = tallness[block.id] ?? 0;
@@ -125,20 +131,28 @@ export const PageView: React.FC<PageViewProps> = (props) => {
   const picturesInText = (section: number): Obstacle[] =>
     inText
       .filter((item) => item.section === section)
-      .map((item) => ({
-        page: item.picture.page! - 1,
-        rect: pageRect(placeOf(item.picture), item.picture.bleed),
-        wrap: item.picture.wrap,
-        isAtTop: item.picture.bleed && item.picture.row === 1 && item.picture.span === 6,
-        outline: item.picture.wrap === 'outline' ? outlineOf(framed(item)) : undefined,
-      }));
+      .map((item) => {
+        const { page, wrap, turn, bleed, row, span } = item.picture;
+        const { width, height } = frameOf(item.picture);
+        const read = wrap === 'outline' ? outlineOf(framed(item)) : undefined;
+        return {
+          page: page! - 1,
+          rect: coverOf(item.picture),
+          wrap: turn && wrap === 'box' ? 'outline' : wrap,
+          isAtTop: bleed && row === 1 && span === 6,
+          // Text beside a turned frame follows its sides
+          outline: read ?? (turn && wrap !== 'jump' ? turnedOutline(width, height, turn, WRAP_PAD) : undefined),
+        };
+      });
 
   /** Bleeding pictures end where the paper is cut on the screen. */
   const isLeft = (page: number) => (page + lead) % perView === 0;
   const isRight = (page: number) => (page + lead) % perView === perView - 1;
   const trims = (page: number) => ({ left: isLeft(page) || page === 0 ? TRIM : 0, right: isRight(page) || page === total - 1 ? TRIM : 0 });
-  const onStrip = (page: number, { x, y, width, height }: Rect): PaperRect => {
+  const onStrip = (page: number, rect: Rect, turn: number): PaperRect => {
+    const { x, y, width, height } = rect;
     const { left, right } = trims(page);
+    if (turn) return { ...rect, x: page * PAGE.width + x, clip: clipTurned(rect, turn, { x: left, y: 0, width: PAGE.width - left - right, height: PAGE.height }) };
     const [from, to] = [Math.max(x, x < PAGE.side ? left : 0), Math.min(x + width, PAGE.width - (x + width > PAGE.width - PAGE.side ? right : 0))];
     return { x: page * PAGE.width + from, y, width: to - from, height, cut: { left: from - x, right: x + width - to } };
   };
@@ -177,7 +191,7 @@ export const PageView: React.FC<PageViewProps> = (props) => {
   const free = pictures.flatMap((item) => {
     if (item.picture.page !== null) {
       const page = starts[item.section] + item.picture.page - 1;
-      return [{ item, page, rect: pageRect(placeOf(item.picture), item.picture.bleed) }];
+      return [{ item, page, rect: frameOf(item.picture) }];
     }
     const spot = isLoose(item) ? layouts[item.section].loose[item.block.id] : undefined;
     return spot ? [{ item, page: starts[item.section] + spot.page - 1, rect: spot.rect }] : [];
@@ -192,7 +206,7 @@ export const PageView: React.FC<PageViewProps> = (props) => {
     sections,
     layouts.map((one) => one.pages),
     noteTitle(parsedDoc, blocks),
-    (page) => free.some((item) => item.page === page && item.item.picture.layer !== 'over' && coversFolio(item.rect))
+    (page) => free.some((item) => item.page === page && item.item.picture.layer !== 'over' && coversFolio(turnedRect(item.rect, item.item.picture.turn)))
   );
 
   /** Where a layout waits for a picture: in the free room of the page, or else at its lower edge, near the thumb. It is never saved or printed. */
@@ -340,7 +354,7 @@ export const PageView: React.FC<PageViewProps> = (props) => {
           </SectionFlow>
         ))}
 
-        {free.map(({ item, page, rect }) => drawPicture(item, onStrip(page, rect)))}
+        {free.map(({ item, page, rect }) => drawPicture(item, onStrip(page, rect, item.picture.turn)))}
 
         {captions.map(({ block, section, item, isAbove, rect }) => (
           <div

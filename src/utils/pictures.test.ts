@@ -57,3 +57,12 @@ test('a place on a fixed page is a page and a row', () => {
   assert.deepEqual(at('col:2'), [null, 3]);
   assert.deepEqual(at('page:0, row:99'), [1, 33]);
 });
+
+test('readPicture reads angles, where there is something to turn', () => {
+  const angles = (line: string) => { const { turn, tilt } = readPicture(line)!; return [turn, tilt]; };
+  assert.deepEqual(angles('![a :: turn:-8, tilt:12.5](u)'), [-8, 12.5]);
+  assert.deepEqual(angles('![a :: turn:-8, tilt:12.5, bleed](u)'), [0, 12.5]);
+  assert.deepEqual(angles('![a :: turn:-8, tilt:12.5](shape:box)'), [-8, 0]);
+  // The straight frame of a turned picture may start a little outside
+  assert.deepEqual([readPicture('![a :: col:0.5, span:3, turn:30](u)')!.col, readPicture('![a :: col:0.5, span:3](u)')!.col], [0.5, 1]);
+});

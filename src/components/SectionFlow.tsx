@@ -16,8 +16,10 @@ import { Block } from '../utils/noteModel';
 import { Band, Cap, Obstacle, PAGE, STEP, TEXT_HEIGHT, TextPlace, bandsForColumn, columnBox, columnsPerPage, pageCount, roomAbove, textWidth } from '../utils/pageFlow';
 import { GAP, ROW, rectFor } from '../utils/pageGrid';
 import { readPicture } from '../utils/pictures';
+import { startsTurned } from '../utils/richText';
 import { StyleSheet, resolveText } from '../utils/styles';
 import { headLength } from './PageFlow';
+import { textBox } from './turnedText';
 import { SectionLayout } from './usePages';
 
 /** How a paragraph stands in the flow. */
@@ -80,14 +82,16 @@ const SPACE_BELOW: Record<StyleName, number> = { headline: 12, byline: 18, intro
 /** Paragraphs that follow each other are told apart by an indent, everything else by a free line. */
 function flowText(blocks: Block[], at: number, sheetOf: SectionFlowProps['sheetOf'], capWidth: number | null): FlowText {
   const [before, block, after] = [blocks[at - 1], blocks[at], blocks[at + 1]];
-  const { align } = resolveText(sheetOf(block), block.attrsLine);
+  const { align, turn, tilt } = resolveText(sheetOf(block), block.attrsLine);
+  const isTurned = turn !== 0 || tilt !== 0;
   const isBody = isPlainBody(block);
   const isHeading = getHeadingLevel(block.text) > 0 && !styleOf(block);
   return {
-    isIndented: isBody && isPlainBody(before) && (capWidth === null || capWidth < 0) && (align === 'left' || align === 'justify'),
-    spaceBelow: isBody && isPlainBody(after) ? 0 : isHeading ? 6 : SPACE_BELOW[styleOf(block) ?? 'body'],
-    capWidth: capWidth !== null && capWidth < 0 ? null : capWidth,
-    hasCap: capWidth !== null,
+    isIndented: !isTurned && isBody && isPlainBody(before) && (capWidth === null || capWidth < 0) && (align === 'left' || align === 'justify'),
+    spaceBelow: isBody && isPlainBody(after) ? (isTurned ? ROW / 2 : 0) : isHeading ? 6 : SPACE_BELOW[styleOf(block) ?? 'body'],
+    // In the box of a turned paragraph, the lines give way to the letter by themselves
+    capWidth: capWidth === null ? null : isTurned ? 0 : capWidth < 0 ? null : capWidth,
+    hasCap: capWidth !== null && !isTurned,
   };
 }
 
@@ -136,7 +140,7 @@ function besidePictures(flow: HTMLElement, bands: Band[][], boxWidth: number): s
     });
   });
   return [...flow.querySelectorAll<HTMLElement>('.mote-text[data-block]')].flatMap((el) => {
-    const isBeside = [...el.getClientRects()].some((part) => {
+    const isBeside = [...textBox(el).getClientRects()].some((part) => {
       const [top, bottom] = [(part.top - box.top) / scale, (part.bottom - box.top) / scale];
       return short[Math.floor((part.left - box.left) / scale / boxWidth + 0.02)]?.some(([from, to]) => from < bottom - 1 && to > top + 1);
     });
@@ -235,7 +239,7 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
     const anyColumnAt = (left: number) => Math.max(0, Math.floor((left - box.left) / scale / boxWidth + 0.02));
     const columnAt = (left: number) => Math.min(count - 1, anyColumnAt(left));
 
-    const tooLow = [...(headRef.current?.querySelectorAll<HTMLElement>(':scope > [data-block]') ?? [])].findIndex((el) => (el.getBoundingClientRect().bottom - box.top) / scale > maxHead);
+    const tooLow = [...(headRef.current?.querySelectorAll<HTMLElement>(':scope > :is([data-block], .turned-text)') ?? [])].findIndex((el) => (el.getBoundingClientRect().bottom - box.top) / scale > maxHead);
     if (tooLow >= 0) return setTall({ key: headKey, headed: tooLow });
 
     const lastHead = headRef.current?.lastElementChild;
@@ -276,7 +280,8 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
       layout.loose[el.dataset.loose!] = { page: page + 1, rect: { ...rect, x: x + inset + rect.x, y: Math.max(0, Math.min(PAGE.height - rect.height, from)) } };
     }
 
-    const parts = flow.lastElementChild?.matches('.flow-spacer') ? null : flow.lastElementChild?.getClientRects();
+    const last = flow.lastElementChild?.matches('[data-too-large]') ? flow.lastElementChild.firstElementChild : flow.lastElementChild;
+    const parts = last?.matches('.flow-spacer') ? null : last?.getClientRects();
     // Text without a page yet goes on in more columns to the right, so that a long note is there at once
     const ends = parts?.length ? anyColumnAt(parts[parts.length - 1].left) + 1 : 0;
     layout.pages = pageCount(ends, columns, props.placed);
@@ -292,7 +297,7 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
 
     if (props.layout) {
       const right = box.left + PAGE.width * scale - 1;
-      const own = [...flow.querySelectorAll('.mote-text')].flatMap((el) => [...el.getClientRects()]).filter(({ left }) => left < right);
+      const own = [...flow.querySelectorAll('.mote-text')].flatMap((el) => [...textBox(el as HTMLElement).getClientRects()]).filter(({ left }) => left < right);
       const end = Math.max(next.head, ...own.map(({ bottom }) => (bottom - box.top) / scale));
       if (TEXT_HEIGHT - end > ROW) layout.low = { y: Math.round(PAGE.top + end), height: Math.round(TEXT_HEIGHT - end) };
     }
@@ -324,12 +329,12 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
 
   const capWidth = (block: Block) => {
     const { dropCap } = resolveText(sheetOf(block), block.attrsLine);
-    const hasCap = block.kind === 'text' && (dropCap ?? block.id === props.dropCapId);
+    const hasCap = block.kind === 'text' && (dropCap ?? block.id === props.dropCapId) && !startsTurned(block.text);
     return hasCap && hasInitialLetter() ? capRoom(measured.caps[block.id]) : null;
   };
 
   return (
-    <div data-section-flow={index} data-layout={props.layout ?? undefined} data-over={props.isOverPicture || undefined} className="page-section" style={{ left: start * PAGE.width }} onLoadCapture={() => setLoaded((times) => times + 1)}>
+    <div data-section-flow={index} data-layout={props.layout ?? undefined} data-over={props.isOverPicture || undefined} className="page-section" style={{ left: start * PAGE.width, '--aside': `${isSplit ? PAGE.gap : PAGE.side - 4}px` } as React.CSSProperties} onLoadCapture={() => setLoaded((times) => times + 1)}>
       {hasHead && (
         <div ref={headRef} className="page-flow page-head" style={{ top: PAGE.top, width: PAGE.width }}>
           <FlowSpacers columns={headBands} />
