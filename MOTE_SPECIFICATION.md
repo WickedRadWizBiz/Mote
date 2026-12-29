@@ -220,7 +220,7 @@ Space was never empty.
 - **Alignment**: Text is justified only on pages of one column without a picture beside the paragraph. With two or more columns, and beside a picture, it is left-aligned with hyphens, which leaves no rivers. An explicit `align` always wins. `text-wrap: pretty` avoids a last line of one word where the browser can.
 - **Drop caps** take the measured width of the letter with its quotes. A column with less than `64px` left beside the letter has none. A letter with a tail that reaches the fourth line, as in Q or Ç, keeps that line free too.
 - **Type**: Body `19/24px` on the rows of the page. Paragraphs are told apart by an indent. `/style` lines change the sizes as usual.
-- **Pictures** with `page` and `row` stay where they are, and text of every column flows around them. Text runs on the wider side of a picture in each column and jumps where less than `72px` is left. `wrap:outline` reads the outline from a small copy of the frame, with `12px` around it, so it follows circles and cut-outs. Pictures without a place are as wide as their column, until they are moved. A new picture is half as wide as the page, with text beside it. **Wrap** never changes the size of a picture on pages.
+- **Pictures** with `page` and `row` stay where they are, and text of every column flows around them. Text runs on the wider side of a picture in each column and jumps where less than `72px` is left. `wrap:outline` reads the outline from a small copy of the frame, with `12px` around it, so it follows circles and cut-outs. When the frame turns, the outline is worked out from that same copy, so it is there at once at every angle. Something round stays as it is while it turns, and so does the text beside it. Pictures without a place are as wide as their column, until they are moved. A new picture is half as wide as the page, with text beside it. **Wrap** never changes the size of a picture on pages.
 - **Turning a note into pages** gives a picture that has text beside it a place on the page where its paragraph starts, on pages of one column. One Undo restores the exact source, and so does going back to Scrolling when nothing else changed, also after a restart.
 - **Views**: One page on an upright phone. Two side by side from `900px`, and on a sideways phone from `560px`. Turning the phone keeps the page. Of two pages, the one touched or gone to last is the active one: Add, the Pages sheet and its columns apply to it, and the sheet names it. Swiping is the browser's own scrolling, which stops at every page.
 - **Phone held sideways**: The whole spread fits the screen. The bottom bar stands beside it and the top bar is hidden. The arrow in the corner, "Show the top bar", brings it back.
@@ -258,11 +258,11 @@ Space was never empty.
 ### 4.8 Angles
 Words and pictures can stand at any angle, together with their frame (`turn`) or inside it (`tilt`).
 
-- **Turned pictures**: The place on the grid is that of the straight frame, which turns about its middle. On fixed pages the lines follow the sides of the turned frame with `12px` between them, and on the scrolling page the same with `shape-outside`. `wrap:jump` keeps the whole height of the turned frame free. The corner handles grow the frame along its own sides, and the corner across stays where it is. On fixed pages such a frame may start up to one column outside the margins, and it ends at the edge of its page. Without a place, in a column, it gets as large as the column allows. From edge to edge (`bleed`) a frame does not turn.
+- **Turned pictures**: The place on the grid is that of the straight frame, which turns about its middle. On fixed pages the lines follow the sides of the turned frame with `12px` between them, and on the scrolling page the same with `shape-outside`. `wrap:jump` keeps the whole height of the turned frame free. The corner handles grow the frame along its own sides, and the corner across stays where it is. On fixed pages such a frame may start up to one column outside the margins, and it ends at the edge of its page. No other page shows it, also in the Pages sheet and in a PDF. Moving it up or down leaves it in its place across, also between the lines of the grid. Without a place, in a column, it gets as large as the column allows. From edge to edge (`bleed`) a frame does not turn.
 - **Tilted pictures** are enlarged just enough that no corner of the frame stays empty. Crop and zoom go on top, and a drag inside goes the way of the finger. With `fit:contain` the picture keeps its size.
 - **Turned paragraphs** keep the width of their column for breaking lines and turn about the middle of their words. They stand in one piece, never break over a page or column, and keep the height free that they reach, so they cover no other line. Sideways they may reach into the margin, but not over the edge of the page. One that is too large for the page at an angle is left as it was, and a message says so. If its words get too many later, it stands straight.
 - **Tilted paragraphs**: Text has no visible frame, so inside its frame means between the sides of its column. The lines get shorter until the tilted words fit there.
-- **Turned words** in a line stand in one piece and turn about their middle. The line keeps its height. Words that were turned together are turned on together. More words than fit in a line are turned as the paragraph.
+- **Turned words** in a line stand in one piece and turn about their middle. The line keeps its height as long as they touch no other line. From there on it gets just as much room above and below as they need, which grows evenly with the angle. Words that were turned together are turned on together. More words than fit in a line are turned as the paragraph.
 - **While it is typed in**, turned text stands straight in the same place. Taps, marks, the dial and dragging the spacing work on it as it stands, along the turned line.
 - An angle belongs to its paragraph: `Enter` starts a straight one, another style keeps the angle, and Clear takes it away. Starter layouts leave angles alone. The PDF shows them as the screen does.
 - **Light snap** (`angles.ts`): The angle that is shown is a function of the angle of the finger alone. Within `4°` of every `15°`, and `6°` of straight and upright, it bends smoothly toward that angle and rests on it for `1.5°` or `2.2°` to each side. It never jumps or turns back, so every angle can be reached. With `snap:off` on a picture nothing pulls.
@@ -292,7 +292,7 @@ Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw E
 | **Drag a selected picture or handle** | Movement `> 8px` | Moves or resizes it. More fingers coming or going do not end the drag. An unselected picture scrolls with the page. |
 | **Double-tap a picture** | 2nd tap within `400ms` | Goes inside the frame: dragging moves the picture, the corner handles and pinching zoom it. A tap outside leaves. |
 | **Triple-tap a picture** | 3rd tap within `400ms` | Turns snapping to the grid on or off, and changes nothing else. |
-| **Drag the round handle** | Below the middle of a selected picture, or above it or in it where there is no room | Turns the frame around its middle, with everything in it. Inside the frame (after a double tap) it turns the picture. A pill names the angle. |
+| **Drag the round handle** | Below a selected picture as it stands on the screen, or above it or in it where there is no room | Turns the frame around its middle, with everything in it, counted from where the finger began. A finger that starts within `35°` of straight up or down scrolls the page instead. A tap on the handle counts for the picture. Inside the frame (after a double tap) it turns the picture. A pill names the angle. |
 | **Twist two fingers on a selected picture** | More than `6°` | Turns the frame. Inside it, the picture turns and zooms at once. |
 | **Swipe on fixed pages** | Sideways, at once | Turns the page, or both pages of a view. |
 | **Drag a picture to the side of the screen** | Rest within `30px` of the side for `500ms`, on fixed pages | Turns the page under the picture. Letting go puts it there, also in another section. No page goes away meanwhile. |
@@ -364,6 +364,7 @@ Fill opens a panel in the lower part of the screen, above the Mote Bar, with wha
 
 - **Ruler**: Drag it sideways with one thumb, `5px` for a degree. The angle stands in the middle, to a tenth of a degree below `10°`. Long ticks and numbers stand every `15°`, where it settles lightly. It shows live and is saved on letting go.
 - **Frame | Words** for a paragraph and **Frame | Picture** for a picture say what turns. Marked words, shapes and pictures from edge to edge have only one angle. For a picture, the handles go along with the switch.
+- **On a phone held sideways** the strip fills the width between the buttons at the sides, most of it for the ruler. The page moves up when what is turned would be under the strip, and back when it closes.
 - **Reset** makes that part straight. **Done**, `Escape` or a tap on the page closes the strip.
 - The ruler stands above the buttons, and on a phone held sideways in one line with them. It is a `slider` with a spoken value. Arrow keys turn by `1°`, with `Shift` by `15°`.
 
@@ -557,7 +558,7 @@ Pure computational logic is decoupled from React components for deterministic un
 - **Note Model Module**: `parseNote`, `joinNote`, `applyOp`, `reconcile`, plus `attrs`, `richText`, `styles`, `pictures`, `fills` and `noteHistory`
 - **Page Layout Module**: `rectFor`, `placeFor`, `pictureLayout`, `dialShape`, `slideTo`, `wedgeAt`, `turnDelta`, `spacingLanes`, with dial menus as data in `dialMenus` (text) and `pictureMenus` (pictures, shapes, large words, page)
 - **Fixed Pages Module**: `bandsForColumn`, `pageCount`, `pageRect`, `pagePlaceFor`, `fitPages`, `outlineFromAlpha`, `typingScale`, `zoomPages`, `rememberTurn`
-- **Angles Module**: `snapAngle`, `turnedBy`, `readAngle`, `angleText`, `turnedRect`, `resizeTurned`, `reachBetween`, with `turnedOutline` for the text around a turned frame
+- **Angles Module**: `snapAngle`, `turnedBy`, `readAngle`, `angleText`, `turnedRect`, `resizeTurned`, `reachBetween`, `roomInLine`, with `turnedOutline` and `outlineAt` for the text around a turned frame
 - **Magazine Module**: `applyLayout`, `markAttrs`, `takeBackAttrs`, `estimateLines`, `foliosFor`, `pairsFor`
 - **Musical Scales & Acoustic Categorizer**: `noteToFreq`, `getSolarScale`, `categorizeChar`
 
@@ -589,7 +590,7 @@ Pure computational logic is decoupled from React components for deterministic un
 
 ## 13. Verification, Automated Test Suite & Known Hardening Items
 
-### Automated Unit Test Coverage (228/228 Passing)
+### Automated Unit Test Coverage (233/233 Passing)
 Run via `npm test`:
 - **Solar Math (`7 tests`)**: Published sunrise/sunset times for five cities, a June day in San Francisco, time zone to coordinates, independence from the device clock zone, noon/midnight elevation bounds, phase threshold mapping, Daylight/Night/Dynamic pigment specs.
 - **Ripple Physics (`4 tests`)**: Active typing suppression, radial outward swell displacement, inner-zone micro-tracking boost, expired ripple pruning.
@@ -597,7 +598,7 @@ Run via `npm test`:
 - **Audio Scales & Keystrokes (`3 tests`)**: `A4 = 440Hz` / `C4 ≈ 262Hz` accuracy, Daylight/Night LPF & scale specs, vowel vs. consonant vs. punctuation acoustic classification.
 - **Gesture Selection (`4 tests`)**: Unicode word boundary detection, sentence punctuation boundary resolution, double-newline paragraph extraction.
 - **Saved Format (`68 tests`)**: `attrs` (6), `richText` (19), `noteModel` (34), `noteHistory` (4) and `fills` (5): lossless round trips, repeated attributes, edits that change only their own lines, lookalikes that stay prose, block identity, sections, undo grouping.
-- **Layout & Dial (`91 tests`)**: `styles` (7), `pictures` (8), `pageGrid` (4), `pageFlow` (18), `dialGeometry` (11), `dialMenus` (16), `pictureMenus` (15), `angles` (8), `pageTurns` (2) and `hints` (2): color contrast, picture attributes, snapping, wedge choice at every edge and against the spacing lane, circling, what each dial choice writes, room for text on fixed pages, outlines, the light snap of angles, turned frames and their corners, hints that show once.
+- **Layout & Dial (`96 tests`)**: `styles` (7), `pictures` (8), `pageGrid` (4), `pageFlow` (21), `dialGeometry` (11), `dialMenus` (16), `pictureMenus` (15), `angles` (10), `pageTurns` (2) and `hints` (2): color contrast, picture attributes, snapping, wedge choice at every edge and against the spacing lane, circling, what each dial choice writes, room for text on fixed pages, outlines, the light snap of angles, turned frames and their corners, room for turned words, hints that show once.
 - **Magazine (`34 tests`)**: `layouts` (25), `layoutMarks` (4) and `folios` (5): every layout on every kind of note keeps the words and their order and gives the same result when chosen twice. Every layout after every other gives the same as on the first note, also with changes by a person in between, which stay. Page numbers, their sides, running titles.
 
 ### Known Polish & Hardening Items for Next Iterations

@@ -3,7 +3,7 @@
  * turns about the middle of its words. Finding things in it is easiest while it stands straight for a moment.
  */
 
-import { Point, turnPoint, turnedSize } from '../utils/angles';
+import { Ink, Point, roomInLine, turnPoint, turnedSize } from '../utils/angles';
 
 const NARROWER = 0.05; // How much shorter the lines get at a time, until tilted words fit between the sides
 const NARROWEST = 0.3;
@@ -78,6 +78,40 @@ export function layTurned(box: HTMLElement): void {
   }
   el.dataset.angle = String(turn + tilt);
   el.style.rotate = `${turn + tilt}deg`;
+}
+
+const AIR = 1; // Between turned words and the letters above and below, px
+const pen = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+
+/** The height of a line, and how far tall and low letters reach from its middle. */
+function lineOf(el: HTMLElement): Ink & { height: number } {
+  const { fontStyle, fontWeight, fontSize, fontFamily, lineHeight } = getComputedStyle(el);
+  pen!.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
+  const { fontBoundingBoxAscent, fontBoundingBoxDescent, actualBoundingBoxAscent, actualBoundingBoxDescent } = pen!.measureText('dlpg');
+  const base = (fontBoundingBoxAscent - fontBoundingBoxDescent) / 2; // From the middle down to the line that letters stand on
+  return { height: parseFloat(lineHeight) || 1.2 * parseFloat(fontSize), up: actualBoundingBoxAscent - base, down: actualBoundingBoxDescent + base };
+}
+
+function layWord(el: HTMLElement): void {
+  const { width, height } = getComputedStyle(el);
+  const [own, around] = [lineOf((el.firstElementChild as HTMLElement | null) ?? el), lineOf(el.parentElement!)];
+  const middle = parseFloat(height) / 2;
+  const more = middle - own.height / 2; // With more than one line in them
+  const free = middle + around.height / 2 - AIR;
+  const { up, down } = roomInLine(parseFloat(width), { up: own.up + more, down: own.down + more }, { up: free - around.down, down: free - around.up }, Number(el.dataset.angle));
+  const margin = up || down ? `${up.toFixed(2)}px ${down.toFixed(2)}px` : '';
+  if (el.style.marginBlock !== margin) el.style.marginBlock = margin;
+}
+
+// Type that arrives later changes how wide they are
+const watcher = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => entries.forEach(({ target }) => target.isConnected && layWord(target as HTMLElement)));
+
+/** Words turned in their line stay clear of the lines above and below. Lines they do not reach keep their height. */
+export function layWords(paragraph: HTMLElement): void {
+  for (const el of paragraph.querySelectorAll<HTMLElement>('.turned-words')) {
+    layWord(el);
+    watcher?.observe(el);
+  }
 }
 
 /** The box that a paragraph takes up in the text. It is straight, also when the paragraph is turned. */

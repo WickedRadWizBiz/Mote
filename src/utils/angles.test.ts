@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  angleLabel, angleText, angleWords, clipTurned, cornersOf, fingerAngle, isSnapAngle, normalAngle, reachBetween, readAngle, resizeTurned, snapAngle, turnPoint, turnedBy, turnedRect,
+  angleLabel, angleText, angleWords, clipTurned, cornersOf, fingerAngle, isSnapAngle, normalAngle, reachBetween, readAngle, resizeTurned, roomInLine, snapAngle, turnPoint, turnedBy, turnedRect,
 } from './angles';
 
 const near = (a: number, b: number, off = 1e-6) => assert.ok(Math.abs(a - b) <= off, `${a} is not ${b}`);
@@ -93,4 +93,26 @@ test('a turned picture is cut only where it leaves its page', () => {
   assert.equal(clipTurned({ x: 0, y: 0, width: 528, height: 100 }, 0, page), undefined);
   assert.equal(clipTurned({ x: -10, y: 0, width: 100, height: 100 }, 0, page), 'polygon(10.00px 0.00px, 538.00px 0.00px, 538.00px 792.00px, 10.00px 792.00px)');
   assert.match(clipTurned({ x: 20, y: 20, width: 300, height: 200 }, 25, page)!, /^polygon\(/);
+});
+
+test('a circle needs the same room at every angle, an ellipse less than its frame', () => {
+  const rect = { x: 10, y: 20, width: 80, height: 80 };
+  for (const degrees of [15, 45, 90]) for (const key of ['x', 'y', 'width', 'height'] as const) near(turnedRect(rect, degrees, true)[key], rect[key]);
+  const [oval, frame] = [turnedRect({ ...rect, height: 40 }, 45, true), turnedRect({ ...rect, height: 40 }, 45)];
+  assert.ok(oval.width < frame.width && oval.width > 40);
+});
+
+test('words turned in their line get room only once they would touch the next line, and then evenly', () => {
+  const [ink, free] = [{ up: 7, down: 9 }, { up: 14, down: 16 }];
+  const at = (degrees: number, width = 120) => roomInLine(width, ink, free, degrees);
+  assert.deepEqual(at(0), { up: 0, down: 0 });
+  assert.deepEqual(at(5), { up: 0, down: 0 });
+  assert.deepEqual(at(10, 40), { up: 0, down: 0 }, 'a short word');
+  for (let degrees = 0; degrees < 180; degrees += 0.5) {
+    const [now, next] = [at(degrees), at(degrees + 0.5)];
+    if (degrees !== 90) assert.ok(Math.abs(next.up - now.up) < 0.7 && Math.abs(next.down - now.down) < 0.7, String(degrees));
+    if (degrees < 80) assert.ok(next.up >= now.up);
+  }
+  near(at(90).up, 60 - 14);
+  assert.deepEqual(roomInLine(120, { up: 20, down: 20 }, { up: 14, down: 14 }, 0), { up: 0, down: 0 }, 'letters larger than their line');
 });

@@ -120,12 +120,18 @@ export function turnedSize({ width, height }: Size, degrees: number): Size {
   return { width: width * cos + height * sin, height: width * sin + height * cos };
 }
 
+/** The straight box around a turned ellipse, which is smaller. A circle always needs the same. */
+export function turnedOvalSize({ width, height }: Size, degrees: number): Size {
+  const { cos, sin } = shares(degrees);
+  return { width: Math.hypot(width * cos, height * sin), height: Math.hypot(width * sin, height * cos) };
+}
+
 export const middleOf = ({ x, y, width, height }: Rect): Point => ({ x: x + width / 2, y: y + height / 2 });
 
-/** The same around a rectangle that turns about its middle. */
-export function turnedRect(rect: Rect, degrees: number): Rect {
+/** The same around a rectangle that turns about its middle, or around the ellipse in it. */
+export function turnedRect(rect: Rect, degrees: number, isOval = false): Rect {
   if (!degrees) return rect;
-  const { width, height } = turnedSize(rect, degrees);
+  const { width, height } = isOval ? turnedOvalSize(rect, degrees) : turnedSize(rect, degrees);
   const { x, y } = middleOf(rect);
   return { x: x - width / 2, y: y - height / 2, width, height };
 }
@@ -158,6 +164,23 @@ export function resizeTurned(rect: Rect, degrees: number, side: 'left' | 'right'
   const reach = (size: Size) => turnPoint({ x: (across * size.width) / 2, y: -size.height / 2 }, { x: 0, y: 0 }, degrees);
   const [middle, before, after] = [middleOf(rect), reach(rect), reach({ width, height })];
   return { x: middle.x + before.x - after.x - width / 2, y: middle.y + before.y - after.y - height / 2, width, height };
+}
+
+/** How far letters reach up and down, from the middle of the box they stand in. */
+export interface Ink {
+  up: number;
+  down: number;
+}
+
+/**
+ * The room that words turned in their line need above and below it, so that they do not touch the lines next
+ * to them. free is how far they may reach. 0 as long as that is enough, and it grows evenly from there.
+ */
+export function roomInLine(width: number, ink: Ink, free: Ink, degrees: number): Ink {
+  const { cos, sin } = shares(degrees);
+  const [up, down] = Math.abs(normalAngle(degrees)) > 90 ? [ink.down, ink.up] : [ink.up, ink.down];
+  const past = (reach: number, most: number) => Math.max(0, (width / 2) * sin + reach * cos - Math.max(most, reach));
+  return { up: past(up, free.up), down: past(down, free.down) };
 }
 
 /** What is left of a turned rectangle inside straight limits, as a clip-path of its own box. undefined: all of it. */

@@ -10,7 +10,7 @@ import { SolarPalette } from '../utils/solarMath';
 import { Photos } from '../utils/usePhotos';
 import { cleanCopy, copyPage } from './PageWindow';
 import { pageTheme, pageVariables } from './pageVariables';
-import { layTurned } from './turnedText';
+import { layTurned, layWords } from './turnedText';
 
 interface PrintPagesProps {
   content: RefObject<HTMLElement | null>;
@@ -41,6 +41,7 @@ export const PrintPages: React.FC<PrintPagesProps> = ({ content, palette, photos
       ref.current!.replaceChildren(copyScrolling(content.current!));
       // Turned text has the room of the screen until it is measured on paper
       ref.current!.style.width = SCROLLING_WIDTH;
+      layWords(ref.current!);
       ref.current!.querySelectorAll<HTMLElement>('.turned-text').forEach(layTurned);
       ref.current!.style.width = '';
       return;

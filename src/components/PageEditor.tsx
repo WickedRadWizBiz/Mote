@@ -22,7 +22,7 @@ import { COLUMNS, GAP, Place, ROW } from '../utils/pageGrid';
 import { lineBeforeTurn, rememberTurn } from '../utils/pageTurns';
 import { savePhoto } from '../utils/photoStore';
 import { MASK_NAMES, newShape, paperPlace, pickPage, pictureAngle, pictureParts, placePatch, readPage, shapePlace, snapPatch, turnPicture } from '../utils/pictureMenus';
-import { Picture, ShapeName, readPicture } from '../utils/pictures';
+import { PAST_GRID, Picture, ShapeName, readPicture } from '../utils/pictures';
 import { copyRange, insertAt, plainText, removeRange, visibleAt } from '../utils/richText';
 import { RippleSource } from '../utils/rippleMath';
 import { SolarPalette, getAtmosphericPalette } from '../utils/solarMath';
@@ -450,7 +450,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const choice = pictureChoiceOf(note, contentRef.current, id);
     if (choice?.paper) return nudgeOnPaper(paperPlace({ ...choice, paper: choice.paper }), id, dx, dy);
     const rows = picture.rows ?? Math.round((blockElement(id)?.offsetHeight ?? 240) / ROW);
-    const col = Math.min(COLUMNS + 1 - picture.span, Math.max(1, picture.col + dx));
+    const past = picture.turn ? PAST_GRID : 0;
+    const col = Math.min(COLUMNS + 1 + past - picture.span, Math.max(1 - past, picture.col + dx));
     const down = anchorIdOf(note, id) ? Math.max(0, picture.down + dy) : 0;
     patchPicture(id, placePatch({ col, span: picture.span, rows, down }));
   };
@@ -458,12 +459,13 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   /** On fixed pages, going on past the side of a page leads to the next one of its section. */
   const nudgeOnPaper = (place: ReturnType<typeof paperPlace>, id: string, dx: number, dy: number) => {
     const section = sectionOf(note, id);
-    const last = COLUMNS + 1 - place.span;
+    const past = pictureById(id)?.turn ? PAST_GRID : 0; // A turned one may reach past the margins
+    const [first, last] = [1 - past, COLUMNS + 1 + past - place.span];
     const [col, row] = [place.col + dx, place.row + dy];
-    const by = col < 1 ? -1 : col > last ? 1 : 0;
+    const by = col < first ? -1 : col > last ? 1 : 0;
     const to = place.page! + by;
     const isTurned = by !== 0 && to >= 1 && to <= pages.layouts[section].pages;
-    const at = isTurned ? { page: to, col: by > 0 ? 1 : last } : { col: Math.min(last, Math.max(1, col)) };
+    const at = isTurned ? { page: to, col: by > 0 ? 1 : COLUMNS + 1 - place.span } : { col: Math.min(last, Math.max(first, col)) };
     const next = { ...place, ...at, row: Math.min(PAGE.height / ROW + 1 - place.rows, Math.max(1, row)) };
     flushSync(() => patchPicture(id, placePatch(next)));
     // A picture from a column is another element now
@@ -572,10 +574,11 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const target = filling ?? angling?.target;
     if (!target || target.kind === 'page') return;
     const panel = document.querySelector<HTMLElement>('.fill-panel, .angle-strip'); // Still sliding in, so only its layout says where it ends up
-    const el = target.kind === 'mask' ? contentRef.current?.querySelector(`[data-mask="${target.ref}"]`) : blockElement(target.id);
+    const el = target.kind === 'mask' ? contentRef.current?.querySelector(`[data-mask="${target.ref}"]`) : (contentRef.current?.querySelector(`[data-picture="${target.id}"]`) ?? blockElement(target.id));
     const words = angling && target.kind === 'text' && target.scope !== 'paragraph' ? visibleRange(el as HTMLElement, target.start, target.end) : null;
     const box = (words ?? el)?.getBoundingClientRect();
-    const hidden = panel && box ? Math.min(box.bottom - panel.offsetTop + PANEL_ROOM, box.top - 80) : 0;
+    const top = pages.isSideways ? 8 : 80; // Of what is seen of the page
+    const hidden = panel && box ? Math.min(box.bottom - panel.offsetTop + PANEL_ROOM, box.top - top) : 0;
     if (hidden > 0) return scrollWhenSettled(scrollerRef.current, hidden);
   }, [filling, angling?.target]);
 

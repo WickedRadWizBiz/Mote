@@ -2,11 +2,18 @@ import { RefObject, useEffect, useEffectEvent, useLayoutEffect, useState } from 
 import { turnPoint } from '../utils/angles';
 import { Picture } from '../utils/pictures';
 
-export type HandleSide = 'below' | 'above' | 'inside';
+export type HandleSide = 'below' | 'above' | 'left' | 'right';
+
+export interface TurnHandle {
+  side: HandleSide; // As the picture stands when it is straight
+  inset: number | null; // Inside the picture, so far from its edge, px on the screen
+  pans: boolean; // It stands above or below on the screen, so a finger that goes up or down scrolls the page
+}
 
 const AWAY = 50; // From the edge of the picture to the middle of the handle, px on the screen
 const LEAST = 74; // From the middle of a small picture, below its corner handles
-const INSIDE = 38;
+const INSET = 38;
+const NEAREST = 40; // To the middle of the picture. Closer, the finger has no way to go around it
 const HALF = 26; // Of the handle, with a little air
 const SETTLE_MS = 80; // Bars and strips come right after a touch
 
@@ -18,24 +25,49 @@ function freeRoom(): { left: number; right: number; top: number; bottom: number 
   return { left: 0, right: window.innerWidth, top, bottom: Math.min(window.innerHeight, ...bars.filter((edge) => edge > window.innerHeight / 2)) };
 }
 
+/** The sides from the lowest on the screen to the highest, and then the ones beside it. */
+function sidesFor(turn: number): { side: HandleSide; angle: number; pans: boolean }[] {
+  const sides = (['below', 'above', 'right', 'left'] as const).map((side) => {
+    const angle = turn + { below: 0, above: 180, right: -90, left: 90 }[side]; // From straight down
+    const down = Math.cos((angle * Math.PI) / 180);
+    return { side, angle, down, pans: Math.abs(down) > 0.7 };
+  });
+  const rank = ({ down, pans }: (typeof sides)[number]) => (pans ? (down > 0 ? 0 : 1) : 2);
+  return sides.sort((a, b) => rank(a) - rank(b));
+}
+
 /**
- * On which side of a picture the handle that turns it has room: below it, or else above it, or in it when
- * it fills the screen. It stays on its side while the picture turns.
+ * Where the handle that turns a picture has room: below it on the screen, or else above it, or in it when it
+ * fills the screen, or beside it. It stays on its side while the picture turns.
  */
-export function useTurnHandle(box: RefObject<HTMLElement | null>, isShown: boolean, picture: Picture): HandleSide {
-  const [side, setSide] = useState<HandleSide>('below');
+export function useTurnHandle(box: RefObject<HTMLElement | null>, isShown: boolean, picture: Picture): TurnHandle {
+  const [handle, setHandle] = useState<TurnHandle>({ side: 'below', inset: null, pans: true });
 
   const choose = () => {
     if (!box.current || !isShown) return;
     const { left, top, width, height } = box.current.getBoundingClientRect();
     const middle = { x: left + width / 2, y: top + height / 2 };
     const room = freeRoom();
-    const fits = (away: number) => {
-      const { x, y } = turnPoint({ x: middle.x, y: middle.y + away }, middle, picture.turn);
+    const fits = (away: number, angle: number) => {
+      const { x, y } = turnPoint({ x: middle.x, y: middle.y + away }, middle, angle);
       return x > room.left + HALF && x < room.right - HALF && y > room.top + HALF && y < room.bottom - HALF;
     };
-    const away = Math.max(height / 2 + AWAY, LEAST);
-    setSide(fits(away) ? 'below' : fits(-height / 2 - AWAY) ? 'above' : fits(height / 2 - INSIDE) ? 'inside' : 'below');
+    const sides = sidesFor(picture.turn).map((one) => ({ ...one, half: (one.side === 'below' || one.side === 'above' ? height : width) / 2 }));
+    const outside = ({ side, half, angle }: (typeof sides)[number]) => fits(side === 'below' ? Math.max(half + AWAY, LEAST) : half + AWAY, angle);
+    /** As far out in the picture as the screen shows it. */
+    const insetOf = ({ half, angle }: (typeof sides)[number]): number | null => {
+      for (let away = half - INSET; away >= NEAREST; away -= 4) if (fits(away, angle)) return half - away;
+      return null;
+    };
+    const [upright, beside] = [sides.filter(({ pans }) => pans), sides.filter(({ pans }) => !pans)];
+    for (const some of [upright, beside]) {
+      const free = some.find(outside);
+      if (free) return setHandle({ side: free.side, inset: null, pans: free.pans });
+      const inner = some.map((one) => ({ ...one, inset: insetOf(one) })).filter(({ inset }) => inset !== null);
+      const [best] = inner.sort((a, b) => a.inset! - b.inset!);
+      if (best) return setHandle({ side: best.side, inset: best.inset, pans: best.pans });
+    }
+    setHandle({ side: sides[0].side, inset: null, pans: true });
   };
 
   const { page, row, col, span, rows, down, wrap, layer } = picture;
@@ -48,15 +80,12 @@ export function useTurnHandle(box: RefObject<HTMLElement | null>, isShown: boole
       clearTimeout(timer);
       timer = window.setTimeout(chooseAgain, SETTLE_MS);
     };
-    window.addEventListener('pointerup', soon, true);
-    window.addEventListener('scroll', soon, true);
-    window.addEventListener('resize', soon);
+    const events = ['pointerup', 'pointercancel', 'keyup', 'scroll', 'resize'];
+    for (const type of events) window.addEventListener(type, soon, true);
     return () => {
       clearTimeout(timer);
-      window.removeEventListener('pointerup', soon, true);
-      window.removeEventListener('scroll', soon, true);
-      window.removeEventListener('resize', soon);
+      for (const type of events) window.removeEventListener(type, soon, true);
     };
   }, [isShown]);
-  return side;
+  return handle;
 }

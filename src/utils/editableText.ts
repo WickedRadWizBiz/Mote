@@ -29,8 +29,11 @@ export function writeParagraphText(target: HTMLElement, text: string): void {
     el.append(heading);
   }
 
+  // Turned words have their room in the line from the page, not from the text
+  const now = target.cloneNode(true) as HTMLElement;
+  for (const words of now.querySelectorAll<HTMLElement>('.turned-words')) words.style.removeProperty('margin-block');
   // Replacing content makes the browser forget how to undo typing in it, so only do it for a change
-  if (target.innerHTML !== el.innerHTML) target.replaceChildren(...el.childNodes);
+  if (now.innerHTML !== el.innerHTML) target.replaceChildren(...el.childNodes);
 }
 
 /** Where words with an angle go: together with those right before them at the same angle, or they would turn one by one. */

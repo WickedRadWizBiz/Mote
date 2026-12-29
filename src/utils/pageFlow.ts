@@ -23,6 +23,7 @@ export const WRAP_PAD = 12; // Between a picture and the text beside it
 const WRAP_ROW_PAD = 6; // Above and below, where the line spacing adds more
 const TOP_PICTURE_PAD = 24; // Below a picture that fills the top of the page
 export const CAPTION_GAP = 6; // Between a picture and its caption
+const EVEN = 0.01; // In the middle, a picture may not change its side because of how numbers are rounded
 const MIN_TEXT = 72; // Less room than this beside a picture stays empty
 
 // --------------------------------------------------------------------------------------- Columns
@@ -118,7 +119,7 @@ export function bandsForColumn(column: number, columns: string, obstacles: Obsta
   const [start, end] = [x + left, x + width - right];
   const near = obstacles
     .filter((o) => o.page === page && o.rect.x < end && o.rect.x + o.rect.width > start)
-    .map((obstacle) => ({ obstacle, isTextLeft: obstacle.rect.x - start >= end - obstacle.rect.x - obstacle.rect.width }));
+    .map((obstacle) => ({ obstacle, isTextLeft: obstacle.rect.x - start >= end - obstacle.rect.x - obstacle.rect.width - EVEN }));
   const cap = caps.find((c) => c.column === column);
 
   const bands: Band[] = [];

@@ -11,6 +11,7 @@ import { useTurnHandle } from './useTurnHandle';
 
 /** On the screen, pictures that bleed end where the paper is cut. What is seen in them stays in its place. */
 export interface PaperRect extends Rect {
+  page: number;
   cut?: { left: number; right: number };
   clip?: string; // A turned picture ends at the edge of its page, too
 }
@@ -211,7 +212,7 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
   const [ratio, setRatio] = useState(1); // Height to width of the picture itself
   const boxRef = useRef<HTMLDivElement | null>(null);
   const canTurn = isSelected && !isMissing && pictureParts(picture).includes(isInside ? 'inside' : 'frame');
-  const handleSide = useTurnHandle(boxRef, canTurn, picture);
+  const turnHandle = useTurnHandle(boxRef, canTurn, picture);
   const [outer, box] =
     paper === undefined
       ? [blockStyle(picture, layout, usedRows, ratio), boxStyle(picture, layout, pageSide)]
@@ -223,7 +224,7 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
   const over = paper === undefined && picture.turn && layout.mode === 'block' ? `calc${overhang(picture, ratio).y}` : null;
 
   return (
-    <div data-block={id} className={paper === 'column' ? 'picture page-block' : 'picture'} style={outer}>
+    <div data-block={id} data-on-page={typeof paper === 'object' ? paper.page : undefined} className={paper === 'column' ? 'picture page-block' : 'picture'} style={outer}>
       <div
         ref={boxRef}
         className="picture-box"
@@ -270,9 +271,19 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
         </div>
         {isSelected && !isMissing && (
           <div data-select={id} className="picture-select" data-inside={isInside || undefined}>
+            <span className="picture-grip" />
             <span data-handle="left" className="picture-handle" />
             <span data-handle="right" className="picture-handle" />
-            {canTurn && <span data-handle="turn" data-side={handleSide} className="picture-handle" />}
+            {canTurn && (
+              <span
+                data-handle="turn"
+                data-side={turnHandle.side}
+                data-inset={turnHandle.inset === null ? undefined : ''}
+                data-pans={turnHandle.pans || undefined}
+                className="picture-handle"
+                style={turnHandle.inset === null ? undefined : ({ '--inset': `${turnHandle.inset}px` } as React.CSSProperties)}
+              />
+            )}
           </div>
         )}
       </div>

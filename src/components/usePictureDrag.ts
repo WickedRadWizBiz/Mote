@@ -18,7 +18,9 @@ const EDGE = 84; // Dragging this close to the top or bottom scrolls the page
 const SCROLL_STEP = 7;
 const TURN_EDGE = 30; // Holding it this close to the side of the screen turns the page
 const TURN_MS = 500;
-const TURN_SLOP = 3; // The handle turns at once, it is for nothing else
+const TURN_SLOP = 3; // The handle turns soon. Up and down, a finger scrolls the page with it instead
+const STEEP = 1.4; // Up or down is within 35 degrees of it. The way around the picture is at least 45 off
+const TOO_NEAR = 24; // This close to the middle of the picture, a finger has no clear direction
 const TWIST_SLOP = 6; // Degrees that two fingers may twist by chance
 
 /** crop and zoom work on the picture inside its frame, move and the corners on the frame, turn on either. */
@@ -36,6 +38,7 @@ interface Drag {
   /** For pinching and twisting, with where the first finger was when it came. */
   second: { id: number; startX: number; startY: number; x: number; y: number; first: Point } | null;
   part: AnglePart; // What a turn is for
+  pans: boolean; // Up and down is for the page, as long as nothing turns
   twist: number | null; // How far two fingers were twisted when it was clear that they mean to turn
   angle: number | null; // Shown now
   kept: NoteOp[]; // Where the frame was moved before it was turned
@@ -117,6 +120,14 @@ export function gridAround(content: HTMLElement, id: string): Grid {
   const paragraph = text && textBox(text).getClientRects()[0];
   return gridOf(paragraph ?? { width: parent.clientWidth });
 }
+
+const pastOf = ({ turn }: Picture) => (turn ? PAST_GRID : 0);
+
+/**
+ * A turned frame may stand between the lines of the grid, or past the margin, after its size was changed.
+ * It snaps to the lines and to where it was, so moving it down does not move it sideways.
+ */
+const settled = (free: number, was: number, snaps: boolean) => (!snaps ? free : Math.abs(free - was) <= Math.abs(free - Math.round(free)) ? was : Math.round(free));
 
 /** A turned frame grows along its own sides, in whole columns and rows, and the corner across stays where it is. */
 function resizedTurned(picture: Picture, rect: Rect, mode: DragMode, dx: number, dy: number, sizeOf: (size: Size) => Size): Rect {
@@ -223,7 +234,8 @@ export function usePictureDrag(
     const handle = target.closest<HTMLElement>('[data-handle]')?.dataset.handle as DragMode | undefined;
     const part = options.insideId === id ? 'inside' : 'frame';
     const mode = handle === 'turn' ? 'turn' : part === 'inside' ? (handle ? 'zoom' : 'crop') : (handle ?? 'move');
-    return { id, mode, picture, frame, part, twist: null, angle: null, kept: [], startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, pointerId: e.pointerId, second: null, before: {}, started: null, paper: null, ops: null, key: '' };
+    const pans = mode === 'turn' && e.pointerType !== 'mouse' && target.closest('[data-pans]') !== null;
+    return { id, mode, picture, frame, part, pans, twist: null, angle: null, kept: [], startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, pointerId: e.pointerId, second: null, before: {}, started: null, paper: null, ops: null, key: '' };
   });
 
   /** Goes on from what is shown, after a finger was added or lifted. */
@@ -271,8 +283,10 @@ export function usePictureDrag(
     const local = { ...rect, x: x - spot.index * PAGE.width };
     let place: PagePlace;
     if (mode === 'move') {
-      place = pagePlaceFor({ ...local, y: rect.y + dy }, picture.snap);
-      if (old) Object.assign(place, { span: old.span, rows: old.rows, col: px(Math.min(place.col, 7 - old.span)), row: px(Math.max(1, Math.min(place.row, PAGE.height / ROW + 1 - old.rows))) });
+      const past = pastOf(picture);
+      place = pagePlaceFor({ ...local, y: rect.y + dy }, picture.snap && !past, past);
+      if (past && old) Object.assign(place, { col: settled(place.col, old.col, picture.snap), row: settled(place.row, old.row, picture.snap) });
+      if (old) Object.assign(place, { span: old.span, rows: old.rows, col: px(Math.min(place.col, 7 + past - old.span)), row: px(Math.max(1, Math.min(place.row, PAGE.height / ROW + 1 - old.rows))) });
     } else {
       place = resizedOnPage(picture, local, mode, dx, dy);
     }
@@ -283,7 +297,9 @@ export function usePictureDrag(
 
   /** The angle after a turn. Without snapping nothing pulls. */
   const turned = (drag: Drag) => {
-    const { picture, part, twist } = drag;
+    const { picture, part, twist, frame, second } = drag;
+    const middle = middleOf(frame);
+    if (!second && Math.hypot(drag.x - middle.x, drag.y - middle.y) < TOO_NEAR) return drag.angle ?? pictureAngle(picture, part);
     const by = turnOf(drag) - (twist ?? 0);
     return turnedBy(pictureAngle(picture, part), by, picture.snap);
   };
@@ -326,11 +342,13 @@ export function usePictureDrag(
     const reach = picture.layer === 'text' ? Math.max(0, (turnedSize(rect, picture.turn).height - rect.height) / 2 - ROOM_ABOVE) : 0;
     const found = anchorFor(anchors, left + rect.width / 2, top - reach);
     const near = found ?? anchors[anchors.length - 1] ?? anchor;
-    const place = placeFor({ ...rect, x: left - near.left, y: found ? top - near.top : 0 }, gridOf(near), picture.snap);
+    const past = pastOf(picture);
+    const place = placeFor({ ...rect, x: left - near.left, y: found ? top - near.top : 0 }, gridOf(near), picture.snap && !past, past);
+    if (past) Object.assign(place, { col: settled(place.col, picture.col, picture.snap), down: settled(place.down, (found?.id ?? null) === anchorId ? picture.down : Math.round(place.down), picture.snap) });
     // Moving never changes the size, except to say how tall the picture is
     place.span = picture.span;
-    place.rows = picture.rows ?? place.rows;
-    place.col = px(Math.min(place.col, COLUMNS + 1 - place.span));
+    place.rows = picture.rows ?? (picture.snap ? Math.round(place.rows) : place.rows);
+    place.col = px(Math.min(place.col, COLUMNS + 1 + past - place.span));
     const ops: NoteOp[] = [patch(placePatch(place))];
     if (anchors.length > 0 && (found?.id ?? null) !== anchorId) ops.unshift({ type: 'move', id, beforeId: found?.id ?? null });
     return { ops, anchor: near };
@@ -432,6 +450,12 @@ export function usePictureDrag(
       [finger.x, finger.y] = [e.clientX, e.clientY];
       const isTwisted = noticeTwist(drag);
       if (!drag.started) {
+        const [dx, dy] = [Math.abs(drag.x - drag.startX), Math.abs(drag.y - drag.startY)];
+        if (drag.pans && dy > dx * STEEP && dy > TURN_SLOP) {
+          drag = null;
+          isPressed.current = false;
+          return;
+        }
         if (!isTwisted && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) <= (drag.mode === 'turn' ? TURN_SLOP : HOLD_SLOP)) return;
         begins(drag);
       }
@@ -439,7 +463,7 @@ export function usePictureDrag(
     };
     // The page may not scroll under the picture
     const keepStill = (e: TouchEvent) => {
-      if (drag && e.cancelable) e.preventDefault();
+      if (drag && e.cancelable && (!drag.pans || drag.started)) e.preventDefault();
     };
     const up = (e: PointerEvent) => {
       if (!drag) return;

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Size, turnedSize } from '../utils/angles';
-import { outlineFromAlpha } from '../utils/outline';
-import { Outline, WRAP_PAD } from '../utils/pageFlow';
+import { Mask } from '../utils/outline';
 import { Picture } from '../utils/pictures';
 
 const SAMPLE = 128; // Width of the copy that is read, px
+const LARGEST = 512; // Of the pictures that are kept for it
 
 interface Framed {
   picture: Picture;
@@ -13,17 +13,26 @@ interface Framed {
   height: number;
 }
 
-const outlines = new Map<string, Outline | null>(); // null: this picture can't be read
+/** Pictures that are ready to be read, so that nothing has to wait while one turns. null: it can't be read. */
+const ready = new Map<string, HTMLCanvasElement | null>();
+const masks = new Map<string, Mask>();
+const MOST_MASKS = 100;
 
-const keyOf = ({ picture: p, src, width, height }: Framed) =>
-  [p.shape ?? src, p.fit, p.crop.x, p.crop.y, p.zoom, p.round, p.line, p.turn, p.tilt, Math.round(width), Math.round(height)].join('|');
+/** Without the angle of the frame, which does not change what is in it. */
+const keyOf = ({ picture: p, src, width, height }: Framed, isRead: boolean) =>
+  [p.shape ?? (isRead && src), p.fit, p.crop.x, p.crop.y, p.zoom, p.round, p.line, p.tilt, Math.round(width), Math.round(height)].join('|');
 
-/** Draws what is seen inside the frame: the picture as it is cropped, in its corners, or the shape. A turned frame stands in its straight box. */
-function drawFrame(context: CanvasRenderingContext2D, { picture, width, height }: Framed, image: HTMLImageElement | null): void {
-  const around = turnedSize({ width, height }, picture.turn);
-  const scale = context.canvas.width / around.width;
+function penFor(width: number, height: number): CanvasRenderingContext2D {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  return canvas.getContext('2d', { willReadFrequently: true })!;
+}
+
+/** Draws what is seen inside the straight frame: the picture as it is cropped, in its corners, or the shape. */
+function drawFrame(context: CanvasRenderingContext2D, { picture, width, height }: Framed, image: HTMLCanvasElement | null): void {
+  const scale = context.canvas.width / width;
   context.scale(scale, scale);
-  turnAbout(context, picture.turn, around, { width, height });
   context.beginPath();
   if (picture.round === 'full') context.ellipse(width / 2, height / 2, width / 2, height / 2, 0, 0, 2 * Math.PI);
   else context.roundRect(0, 0, width, height, picture.round);
@@ -35,64 +44,70 @@ function drawFrame(context: CanvasRenderingContext2D, { picture, width, height }
     context.fillRect(0, 0, width, height);
   } else {
     // As on the page, a tilted picture fills the box that covers its frame
-    const box = picture.fit === 'contain' ? { width, height } : turnedSize({ width, height }, picture.tilt);
-    turnAbout(context, picture.tilt, { width, height }, box);
-    const fits = [box.width / image.naturalWidth, box.height / image.naturalHeight];
+    const box: Size = picture.fit === 'contain' ? { width, height } : turnedSize({ width, height }, picture.tilt);
+    if (picture.tilt) {
+      context.translate(width / 2, height / 2);
+      context.rotate((picture.tilt * Math.PI) / 180);
+      context.translate(-box.width / 2, -box.height / 2);
+    }
+    const fits = [box.width / image.width, box.height / image.height];
     const size = (picture.fit === 'contain' ? Math.min(...fits) : Math.max(...fits)) * picture.zoom;
-    const [w, h] = [image.naturalWidth * size, image.naturalHeight * size];
+    const [w, h] = [image.width * size, image.height * size];
     context.drawImage(image, ((box.width - w) * picture.crop.x) / 100, ((box.height - h) * picture.crop.y) / 100, w, h);
   }
 }
 
-/** Goes on in the corner of a turned box that has the same middle as the one before. */
-function turnAbout(context: CanvasRenderingContext2D, degrees: number, from: Size, to: Size): void {
-  if (!degrees) return;
-  context.translate(from.width / 2, from.height / 2);
-  context.rotate((degrees * Math.PI) / 180);
-  context.translate(-to.width / 2, -to.height / 2);
+async function readyPicture(src: string): Promise<HTMLCanvasElement> {
+  const image = new Image();
+  image.crossOrigin = 'anonymous'; // Without permission from its address a picture can't be read
+  image.src = src;
+  await image.decode();
+  const { naturalWidth, naturalHeight } = image;
+  const scale = Math.min(1, LARGEST / Math.max(naturalWidth, naturalHeight));
+  const pen = penFor(naturalWidth * scale, naturalHeight * scale);
+  pen.drawImage(image, 0, 0, pen.canvas.width, pen.canvas.height);
+  pen.getImageData(0, 0, 1, 1); // Fails when it can't be read
+  return pen.canvas;
 }
 
-async function readOutline(framed: Framed): Promise<Outline> {
+/** What is solid in a frame. A picture that is not known yet, or can't be read, counts as its frame: undefined, or what is round in it. */
+function maskOf(framed: Framed): Mask | undefined {
   const { picture, src, width, height } = framed;
-  let image: HTMLImageElement | null = null;
-  if (!picture.shape) {
-    image = new Image();
-    image.crossOrigin = 'anonymous'; // Without permission from its address a picture can't be read
-    image.src = src!;
-    await image.decode();
-  }
-  const canvas = document.createElement('canvas');
-  const around = turnedSize({ width, height }, picture.turn);
-  canvas.width = SAMPLE;
-  canvas.height = Math.max(1, Math.round((SAMPLE * around.height) / around.width));
-  const context = canvas.getContext('2d', { willReadFrequently: true })!;
-  drawFrame(context, framed, image);
-  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-  const alpha = Uint8Array.from({ length: canvas.width * canvas.height }, (_, i) => data[i * 4 + 3]);
-  return outlineFromAlpha(alpha, canvas.width, canvas.height, around, WRAP_PAD);
+  const image = (!picture.shape && src && ready.get(src)) || null;
+  if (!picture.shape && !image && picture.round !== 'full') return undefined;
+  const key = keyOf(framed, image !== null);
+  const known = masks.get(key);
+  if (known) return known;
+  const pen = penFor(SAMPLE, (SAMPLE * height) / width);
+  const { width: w, height: h } = pen.canvas;
+  drawFrame(pen, framed, image);
+  const { data } = pen.getImageData(0, 0, w, h);
+  const mask = { alpha: Uint8Array.from({ length: w * h }, (_, i) => data[i * 4 + 3]), w, h, size: { width, height } };
+  if (masks.size >= MOST_MASKS) masks.clear();
+  masks.set(key, mask);
+  return mask;
 }
 
-/** The outlines of pictures that text follows. One that is not known yet, or can't be read, counts as its frame. */
-export function useOutlines(framed: Framed[]): (framed: Framed) => Outline | undefined {
+/** What is solid in the pictures that text follows. */
+export function useOutlines(framed: Framed[]): (framed: Framed) => Mask | undefined {
   const [, setRead] = useState(0);
-  const keys = framed.map(keyOf).join('\n');
+  const sources = [...new Set(framed.flatMap(({ picture, src }) => (picture.shape || !src ? [] : [src])))].join('\n');
 
   useEffect(() => {
     let isOpen = true;
-    for (const item of framed) {
-      const key = keyOf(item);
-      if (outlines.has(key) || (!item.picture.shape && !item.src)) continue;
-      readOutline(item)
+    for (const src of sources ? sources.split('\n') : []) {
+      if (ready.has(src)) continue;
+      readyPicture(src)
         .catch(() => null)
-        .then((outline) => {
-          outlines.set(key, outline);
+        .then((picture) => {
+          ready.set(src, picture);
           if (isOpen) setRead((count) => count + 1);
         });
     }
     return () => {
       isOpen = false;
     };
-  }, [keys]);
+  }, [sources]);
 
-  return (item) => outlines.get(keyOf(item)) ?? undefined;
+  return maskOf;
 }

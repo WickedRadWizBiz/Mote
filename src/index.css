@@ -309,18 +309,23 @@ body, [contenteditable="true"], textarea, p {
   cursor: pointer;
 }
 
-/* The selected picture: it takes the drag, so it may not scroll the page */
+/* The selected picture: it takes the drag, so it may not scroll the page. Only the handle that turns lets it scroll */
 .picture-select {
   position: absolute;
   inset: 0;
   z-index: 20;
   outline: 3px solid var(--accent);
   outline-offset: -1px;
-  touch-action: none;
   cursor: move;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+}
+
+.picture-grip {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
 }
 
 /* The frame turns with everything in it. The box around it stays straight, and only counts where the frame is */
@@ -360,27 +365,35 @@ body, [contenteditable="true"], textarea, p {
 .picture-handle[data-handle="left"] { left: -25px; cursor: nesw-resize; }
 .picture-handle[data-handle="right"] { right: -25px; cursor: nwse-resize; }
 
-/* The handle that turns stands apart on a thin stem, below the corners of a small picture, too */
+/* The handle that turns stands apart on a thin stem, below the corners of a small picture, too. In a large
+   picture it stands --inset from the edge */
 .picture-handle[data-handle="turn"] {
-  left: calc(50% - 25px);
-  bottom: min(-75px, calc(50% - 99px));
+  --size: 50px;
+  --away: -75px;
+  --stem: -25px;
+  left: calc(50% - var(--size) / 2);
+  bottom: min(var(--away), calc(50% - 99px));
   cursor: grab;
 }
+
+.picture-handle[data-inset] { --away: calc(var(--inset) - var(--size) / 2) !important; }
+.picture-handle[data-pans] { touch-action: pan-y; }
 
 .picture-handle[data-handle="turn"]::before {
   content: '';
   position: absolute;
-  top: -25px;
+  top: var(--stem);
   left: calc(50% - 1px);
   width: 2px;
   height: 36px;
   background: var(--accent);
 }
 
-.picture-handle[data-handle="turn"][data-side="above"] { top: -75px; bottom: auto; }
-.picture-handle[data-handle="turn"][data-side="above"]::before { top: 39px; }
-.picture-handle[data-handle="turn"][data-side="inside"] { bottom: 14px; }
-.picture-handle[data-handle="turn"][data-side="inside"]::before { top: 39px; height: 25px; }
+.picture-handle[data-handle="turn"][data-side="below"][data-inset] { bottom: var(--away); }
+.picture-handle[data-handle="turn"][data-side="above"] { top: var(--away); bottom: auto; rotate: 180deg; }
+.picture-handle[data-handle="turn"][data-side="left"] { top: calc(50% - var(--size) / 2); bottom: auto; left: var(--away); rotate: 90deg; }
+.picture-handle[data-handle="turn"][data-side="right"] { top: calc(50% - var(--size) / 2); right: var(--away); bottom: auto; left: auto; rotate: -90deg; }
+.picture-handle[data-inset]::before { display: none; }
 
 /* -------------------------------------------------------------------------- Fixed pages */
 
@@ -558,6 +571,7 @@ body, [contenteditable="true"], textarea, p {
 /* It stands straight while it is typed in */
 .mote-text[data-editing],
 [data-editing] .turned-words { rotate: none !important; }
+[data-editing] .turned-words { margin-block: 0 !important; }
 
 /* The fill of a paragraph does not reach words that are turned in it, so they repeat it */
 .mote-fill .turned-words,
@@ -707,19 +721,20 @@ body, [contenteditable="true"], textarea, p {
 
 .pages-strip .picture-handle[data-handle="left"] { left: min(calc(-24.5px / var(--scale)), calc(50% - 49px / var(--scale))); }
 .pages-strip .picture-handle[data-handle="right"] { right: min(calc(-24.5px / var(--scale)), calc(50% - 49px / var(--scale))); }
-.pages-strip .picture-handle[data-handle="turn"] { left: calc(50% - 24.5px / var(--scale)); bottom: min(calc(-74px / var(--scale)), calc(50% - 98px / var(--scale))); }
-.pages-strip .picture-handle[data-handle="turn"][data-side="above"] { top: calc(-74px / var(--scale)); bottom: auto; }
-.pages-strip .picture-handle[data-handle="turn"][data-side="inside"] { bottom: calc(14px / var(--scale)); }
+.pages-strip .picture-handle[data-handle="turn"] {
+  --size: calc(49px / var(--scale));
+  --away: calc(-74px / var(--scale));
+  --stem: calc(-25px / var(--scale));
+  bottom: min(var(--away), calc(50% - 98px / var(--scale)));
+}
+
+.pages-strip .picture-handle[data-inset] { --away: calc(var(--inset) / var(--scale) - var(--size) / 2) !important; }
 
 .pages-strip .picture-handle[data-handle="turn"]::before {
-  top: calc(-25px / var(--scale));
   left: calc(50% - 1px / var(--scale));
   width: calc(2px / var(--scale));
   height: calc(36px / var(--scale));
 }
-
-.pages-strip .picture-handle[data-handle="turn"]:is([data-side="above"], [data-side="inside"])::before { top: calc(38px / var(--scale)); }
-.pages-strip .picture-handle[data-handle="turn"][data-side="inside"]::before { height: calc(25px / var(--scale)); }
 
 /* A phone held sideways: the pages from top to bottom, the bar beside them and the top bar put away */
 [data-top-hidden] header { visibility: hidden; }
@@ -1727,13 +1742,22 @@ body, [contenteditable="true"], textarea, p {
   color: var(--hub-ink);
 }
 
-/* Sideways in one line, over the pages only */
+/* Sideways the page fits the screen. With the strip open it can be moved up, so that nothing low is under it */
+[data-sideways][data-angling]:not([data-zooming]) .pages::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  width: 1px;
+  height: 120px;
+}
+
+/* In one line between the buttons at the sides, with most of it for the ruler */
 [data-sideways] .angle-strip {
-  right: var(--side);
+  right: min(var(--side), calc(104px + env(safe-area-inset-right)));
   bottom: 0;
-  left: var(--side);
+  left: min(var(--side), calc(96px + env(safe-area-inset-left)));
   display: flex;
-  max-width: 640px;
+  max-width: 760px;
   padding-bottom: calc(6px + env(safe-area-inset-bottom));
 }
 

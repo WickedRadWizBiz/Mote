@@ -14,7 +14,7 @@ import { coversFolio, foliosFor, noteTitle } from '../utils/folios';
 import { layoutOf, needsPicture } from '../utils/layouts';
 import { ParsedDocument, readMask } from '../utils/markdownParser';
 import { Block, Section } from '../utils/noteModel';
-import { turnedOutline } from '../utils/outline';
+import { outlineAt, turnedOutline } from '../utils/outline';
 import { CAPTION_GAP, Obstacle, PAGE, PAGE_GRID, STEP, WRAP_PAD, pageRect } from '../utils/pageFlow';
 import { Rect } from '../utils/pageGrid';
 import { readPage } from '../utils/pictureMenus';
@@ -94,13 +94,13 @@ export const PageView: React.FC<PageViewProps> = (props) => {
   const placeOf = (picture: Picture) => ({ ...picture, rows: picture.rows ?? 10 });
   const frameOf = (picture: Picture) => pageRect(placeOf(picture), picture.bleed);
   /** What it covers: a turned picture needs another box than its straight frame. */
-  const coverOf = (picture: Picture) => turnedRect(frameOf(picture), picture.turn);
+  const coverOf = (picture: Picture) => turnedRect(frameOf(picture), picture.turn, picture.round === 'full');
   const framed = ({ picture }: Placed) => {
     const { width, height } = frameOf(picture);
     return { picture, src: photos.src(picture.url), width, height };
   };
   const inText = placed.filter(({ picture }) => picture.layer === 'text');
-  const outlineOf = useOutlines(inText.filter(({ picture }) => picture.wrap === 'outline').map(framed));
+  const maskOf = useOutlines(inText.filter(({ picture }) => picture.wrap === 'outline').map(framed));
   /** In a layout, a caption right after a picture that has a place stands below it, or above it at the bottom of the page. */
   const captions = sections.flatMap(({ attrs, blocks: own }, section) =>
     !layoutOf(attrs)
@@ -133,16 +133,13 @@ export const PageView: React.FC<PageViewProps> = (props) => {
       .filter((item) => item.section === section)
       .map((item) => {
         const { page, wrap, turn, bleed, row, span } = item.picture;
-        const { width, height } = frameOf(item.picture);
-        const read = wrap === 'outline' ? outlineOf(framed(item)) : undefined;
-        return {
-          page: page! - 1,
-          rect: coverOf(item.picture),
-          wrap: turn && wrap === 'box' ? 'outline' : wrap,
-          isAtTop: bleed && row === 1 && span === 6,
-          // Text beside a turned frame follows its sides
-          outline: read ?? (turn && wrap !== 'jump' ? turnedOutline(width, height, turn, WRAP_PAD) : undefined),
-        };
+        const [frame, rect] = [frameOf(item.picture), coverOf(item.picture)];
+        const own = { page: page! - 1, rect, wrap, isAtTop: bleed && row === 1 && span === 6 };
+        const mask = wrap === 'outline' ? maskOf(framed(item)) : undefined;
+        if (mask) return { ...own, ...outlineAt(mask, frame, turn, rect, WRAP_PAD) };
+        // Text beside a turned frame follows its sides
+        if (turn && wrap !== 'jump') return { ...own, rect: turnedRect(frame, turn), wrap: 'outline', outline: turnedOutline(frame.width, frame.height, turn, WRAP_PAD) };
+        return own;
       });
 
   /** Bleeding pictures end where the paper is cut on the screen. */
@@ -152,9 +149,9 @@ export const PageView: React.FC<PageViewProps> = (props) => {
   const onStrip = (page: number, rect: Rect, turn: number): PaperRect => {
     const { x, y, width, height } = rect;
     const { left, right } = trims(page);
-    if (turn) return { ...rect, x: page * PAGE.width + x, clip: clipTurned(rect, turn, { x: left, y: 0, width: PAGE.width - left - right, height: PAGE.height }) };
+    if (turn) return { ...rect, page, x: page * PAGE.width + x, clip: clipTurned(rect, turn, { x: left, y: 0, width: PAGE.width - left - right, height: PAGE.height }) };
     const [from, to] = [Math.max(x, x < PAGE.side ? left : 0), Math.min(x + width, PAGE.width - (x + width > PAGE.width - PAGE.side ? right : 0))];
-    return { x: page * PAGE.width + from, y, width: to - from, height, cut: { left: from - x, right: x + width - to } };
+    return { page, x: page * PAGE.width + from, y, width: to - from, height, cut: { left: from - x, right: x + width - to } };
   };
 
   /** How far up the words reach over a picture, for the paper to rise just as far. */

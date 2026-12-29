@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {
   Obstacle, PAGE, STEP, TEXT_HEIGHT, bandsForColumn, columnBox, columnsPerPage, fitPages, freePlaceOnPage, pageCount, pagePlaceFor, pageRect, roomAbove, textWidth, typingScale, zoomPages,
 } from './pageFlow';
-import { cornersOf, turnedSize } from './angles';
-import { outlineFromAlpha, turnedOutline } from './outline';
+import { cornersOf, turnedRect, turnedSize } from './angles';
+import { isRound, outlineAt, outlineFromAlpha, turnedOutline } from './outline';
 
 const SETS = ['1', '2', '3', '62/38'];
 const box = (more: Partial<Obstacle> = {}): Obstacle => ({ page: 0, rect: { x: 36, y: 144, width: 216, height: 96 }, wrap: 'box', ...more });
@@ -190,6 +190,41 @@ test('text follows the sides of a turned frame', () => {
     const span = outline[Math.floor((y + pad) / STEP)]!;
     assert.ok(span[0] <= x && span[1] >= x, `${x},${y}`);
   }
+});
+
+test('the outline of a subject turns with its frame', () => {
+  const frame = { x: 100, y: 200, width: 200, height: 100 };
+  const solid = { alpha: Array(100 * 50).fill(255), w: 100, h: 50, size: frame };
+  assert.deepEqual(outlineAt(solid, frame, 0, frame, 12).outline, outlineFromAlpha(solid.alpha, 100, 50, frame, 12));
+  for (const degrees of [10, 30, -75, 90]) {
+    const cover = turnedRect(frame, degrees);
+    const { rect, outline } = outlineAt(solid, frame, degrees, cover, 12);
+    const sides = turnedOutline(200, 100, degrees, 12); // Known from the sides of the frame
+    assert.deepEqual(rect, cover);
+    assert.equal(outline.length, sides.length);
+    outline.forEach((span, i) => {
+      if (span && sides[i] && i > 2 && i < sides.length - 3) assert.ok(Math.abs(span[0] - sides[i][0]) < 4 && Math.abs(span[1] - sides[i][1]) < 4, `${degrees} ${i} ${span} ${sides[i]}`);
+    });
+  }
+});
+
+test('text beside a circle stays as it is while the circle turns', () => {
+  const frame = { x: 144, y: 240, width: 240, height: 240 }; // In the middle of the page
+  const mask = { alpha: circle(60), w: 60, h: 60, size: frame };
+  assert.ok(isRound(mask));
+  const bands = [0, 0.3, 17, 45, 90, -133.3].map((degrees) => {
+    const around = outlineAt(mask, frame, degrees, turnedRect(frame, degrees, true), 12);
+    return JSON.stringify(bandsForColumn(0, '1', [box({ wrap: 'outline', ...around })]));
+  });
+  assert.equal(new Set(bands).size, 1);
+  // Not round: a box, and a bar whose ends are equally far from the middle
+  assert.ok(!isRound({ ...mask, alpha: Array(3600).fill(255) }));
+  assert.ok(!isRound({ ...mask, alpha: Array.from({ length: 3600 }, (_, i) => (Math.floor(i / 60) === 30 ? 255 : 0)) }));
+});
+
+test('a picture in the middle does not change its side because of rounding', () => {
+  const right = (off: number) => bandAt(200, 0, '1', [box({ rect: { x: 164 + off, y: 200, width: 200, height: 200 } })]).right;
+  assert.ok(Math.abs(right(-1e-9) - right(1e-9)) <= 1);
 });
 
 test('a turned picture may reach past the grid, others may not', () => {
