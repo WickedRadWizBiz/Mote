@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { attrMap } from './attrs';
 import { SAMPLE_DOCUMENTS } from '../data/sampleDocuments';
 import { getDocumentTitle, parseMoteMarkdown } from './markdownParser';
-import { Note, NoteOp, applyOp, freePlace, joinNote, pageAttrs, parseNote, sectionOf, sectionsOf, settleNote } from './noteModel';
+import { Note, NoteOp, applyOp, blockSource, freePlace, joinNote, pageAttrs, parseNote, sectionOf, sectionsOf, settleNote } from './noteModel';
+import { parseRich, plainText } from './richText';
 
 const EXAMPLE = `# The quiet of stone
 /style body size:19, lines:1.65
@@ -305,4 +306,40 @@ test('a paragraph is only joined to text right before it', () => {
   assert.equal(joinNote(applyOp(spaced, { type: 'joinText', id: spaced.blocks[1].id })), 'One  two.\n\n\nThree.');
   const plain = parseNote('One.\n\nTwo.\n\nThree.');
   assert.equal(joinNote(applyOp(plain, { type: 'joinText', id: plain.blocks[1].id })), 'One.Two.\n\nThree.');
+});
+
+test('Enter at the start of a paragraph puts an empty one above it', () => {
+  const raw = '# T\n\n/text intro, dropcap, color:rust\nOne *stone*.\n\nTwo.';
+  const note = parseNote(raw);
+  const { next } = enter(note, 0, 0);
+  const [above, text] = next.blocks;
+  assert.deepEqual([next.blocks.length, above.text, above.attrsLine, text], [3, '', '/text intro, color:rust\n', note.blocks[0]]);
+  assert.equal(joinNote(settleNote(next, text.id, false)), raw, 'nothing is left of it');
+  assert.equal(settleNote(next, text.id, true), next, 'it stays while something is typed');
+  assert.equal(joinNote(applyOp(next, { type: 'joinText', id: text.id })), raw, 'Backspace takes it away');
+  const written = applyOp(next, { type: 'text', id: above.id, text: 'New.' });
+  assert.equal(joinNote(settleNote(written, above.id, false)), '# T\n\n/text intro, color:rust\nNew.\n\n/text intro, dropcap, color:rust\nOne *stone*.\n\nTwo.');
+});
+
+test('the look of a paragraph without text is never written', () => {
+  const { next, added } = enter(parseNote('/text intro\nOne.\n\nTwo.'), 0, 4);
+  assert.equal(added.attrsLine, '/text intro\n');
+  assert.equal(joinNote(next).match(/\/text/g)?.length, 1);
+  assert.deepEqual(parseNote(joinNote(next)).blocks.map((b) => blockSource(b)), ['/text intro\nOne.', 'Two.']);
+  assert.match(joinNote(applyOp(next, { type: 'text', id: added.id, text: 'New.' })), /One\.\n\n\/text intro\nNew\.\n\nTwo/);
+});
+
+test('Enter and Backspace anywhere in formatted text give it back, also when the note is read in between', () => {
+  const texts = ['Some *slanted words*', 'a **bold *both* b**old [red **leaf** x :: color:rust] end', '***x y***z', '__one__ _two three_'];
+  const letters = (text: string) => parseRich(text).flatMap(({ text, bold, italic, attrs }) => [...text].filter((c) => c.trim()).map((c) => [c, bold, italic, attrs].join()));
+  for (const text of texts) {
+    for (let at = 1; at < plainText(text).length; at++) {
+      const { next } = enter(parseNote(text), 0, at);
+      const read = parseNote(joinNote(next));
+      const joined = applyOp(read, { type: 'joinText', id: read.blocks[1].id });
+      assert.deepEqual([joined.blocks.length, letters(joined.blocks[0].text)], [1, letters(text)], `${text} @${at}: ${joined.blocks[0].text}`);
+    }
+  }
+  const { next, added } = enter(parseNote(texts[0]), 0, 8);
+  assert.equal(joinNote(applyOp(next, { type: 'joinText', id: added.id })), texts[0]);
 });

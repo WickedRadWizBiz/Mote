@@ -2,7 +2,7 @@
 
 import { PictureChoice } from '../utils/pictureMenus';
 import { Scope, TextChoice } from '../utils/dialMenus';
-import { offsetAtPoint, readParagraphText, rewriteParagraph, textOffset, toVisibleOffset, visibleRange } from '../utils/editableText';
+import { offsetAtPoint, readParagraphText, rewriteParagraph, toVisibleOffset, visibleOffset, visibleRange } from '../utils/editableText';
 import { ClippedTextDirective, readMask } from '../utils/markdownParser';
 import { Note, maskLine } from '../utils/noteModel';
 import { readPicture } from '../utils/pictures';
@@ -106,6 +106,8 @@ function textTarget(el: HTMLElement, scope: Scope, { start, end }: Pick<TextRang
 
 /** The word under a point, if the point is really on it. */
 export function wordTarget(el: HTMLElement, x: number, y: number): TextTarget | null {
+  // Formatting that was just typed isn't drawn yet, and letters may stand in a mark
+  rewriteParagraph(el, readParagraphText(el));
   const offset = offsetAtPoint(el, x, y);
   if (offset === null) return null;
   const word = getWordAtOffset(plainText(readParagraphText(el)), toVisibleOffset(el, offset));
@@ -116,11 +118,10 @@ export function wordTarget(el: HTMLElement, x: number, y: number): TextTarget | 
 
 /** The selected text, named by what it covers. */
 export function selectionTarget(el: HTMLElement, range: Range): TextTarget {
-  const [from, to] = [textOffset(el, range.startContainer, range.startOffset), textOffset(el, range.endContainer, range.endOffset)];
-  // Formatting that was just typed isn't drawn yet. Offsets counted with the marks stay the same.
-  rewriteParagraph(el, readParagraphText(el));
+  const [start, to] = [visibleOffset(el, range.startContainer, range.startOffset), visibleOffset(el, range.endContainer, range.endOffset)];
+  rewriteParagraph(el, readParagraphText(el)); // Formatting that was just typed isn't drawn yet
   const text = plainText(readParagraphText(el));
-  const [start, end] = [toVisibleOffset(el, from), Math.min(text.length, toVisibleOffset(el, to))];
+  const end = Math.min(text.length, to);
   return textTarget(el, scopeOf(text, start, end), { start, end });
 }
 
@@ -139,7 +140,7 @@ export function focusedTarget(el: HTMLElement): { target: TextTarget; x: number;
   const rect = range.getClientRects()[0] ?? el.getBoundingClientRect();
   const place = { x: rect.left, y: rect.top + rect.height / 2 };
   if (!selection.isCollapsed) return { target: selectionTarget(el, range), ...place };
-  const at = toVisibleOffset(el, textOffset(el, range.startContainer, range.startOffset));
+  const at = visibleOffset(el, range.startContainer, range.startOffset);
   return { target: textTarget(el, 'word', getWordAtOffset(plainText(readParagraphText(el)), at)), ...place };
 }
 

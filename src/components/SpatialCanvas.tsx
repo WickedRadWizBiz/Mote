@@ -49,7 +49,7 @@ interface SpatialCanvasProps {
   onToggleRawEdit: () => void;
   onChangeRawText: (text: string) => void;
   onTextChange: (id: string, text: string) => void;
-  onDone: (id: string) => void;
+  onDone: (id: string, isGoingOn: boolean) => void;
   onChoosePicture: (id: string) => void;
   onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;

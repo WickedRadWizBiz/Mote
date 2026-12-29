@@ -8,7 +8,8 @@ interface EditableParagraphProps
   'data-cap'?: boolean;
   text: string;
   onTextChange: (text: string) => void;
-  onDone: () => void; // Typing is over and the text may be split into paragraphs again
+  /** Typing is over and the text may be split into paragraphs again. isGoingOn: another paragraph is next. */
+  onDone: (isGoingOn: boolean) => void;
 }
 
 let isPressed = false;
@@ -49,7 +50,9 @@ export function makeEditable(el: HTMLElement): void {
 export function selectText(el: HTMLElement, start: number, end = start): void {
   const range = textRange(el, start, end);
   const selection = window.getSelection();
-  if (!range || !selection) return;
+  if (!selection) return;
+  if (!range && el.textContent) return;
+  if (!range) return selection.collapse(el, 0); // An empty paragraph
   selection.removeAllRanges();
   selection.addRange(range);
 }
@@ -114,12 +117,13 @@ export const EditableParagraph: React.FC<EditableParagraphProps> = ({
       // rewritten under the caret. If only the window lost focus, the caret is still here.
       onBlur={(e) => {
         const el = e.currentTarget;
+        const isGoingOn = e.relatedTarget?.matches('.mote-text') ?? false;
         afterPress(() => {
           if (document.activeElement === el) return;
           delete el.dataset.editing;
           el.removeAttribute('contenteditable');
           writeParagraphText(el, readParagraphText(el));
-          onDone();
+          onDone(isGoingOn || (document.activeElement?.matches('.mote-text') ?? false));
         });
         onBlur?.(e);
       }}

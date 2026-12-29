@@ -17,7 +17,7 @@ interface TextBlockProps {
   flow?: FlowText; // On fixed pages only
   drift: { dx: number; dy: number; trackingBoost: number };
   onTextChange: (id: string, text: string) => void;
-  onDone: (id: string) => void;
+  onDone: (id: string, isGoingOn: boolean) => void;
 }
 
 const DROP_CAP =
@@ -58,7 +58,7 @@ export const TextBlock: React.FC<TextBlockProps> = ({ id, text, look, hasDropCap
       data-cap={flow?.hasCap || undefined}
       text={text}
       onTextChange={(next) => onTextChange(id, next)}
-      onDone={() => onDone(id)}
+      onDone={(isGoingOn) => onDone(id, isGoingOn)}
       className={`transition-transform duration-100 ease-out outline-none cursor-text ${isFogged ? 'opacity-20' : 'opacity-100'} ${
         look.fills.length ? 'mote-fill' : ''
       } ${flow ? (flow.capWidth === null ? '' : 'page-cap') : hasDropCap ? DROP_CAP : ''}`}

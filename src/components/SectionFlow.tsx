@@ -50,6 +50,7 @@ interface Measured {
 const MAX_PASSES = 6;
 const MAX_HEAD = TEXT_HEIGHT - 5 * ROW; // Leaves some lines for the text below it
 const CAP_LINES = 3;
+const ASCENDER = 0.6; // How high letters stand on their line, for their size, less what may touch
 const BESIDE_CAP = 64; // Where less than this is left for words in the column, there is no drop cap
 
 /** Older browsers can't lower a first letter without a float, and floats would send it to the last page. */
@@ -136,6 +137,26 @@ function besidePictures(flow: HTMLElement, bands: Band[][], boxWidth: number): s
     });
     return isBeside ? [el.dataset.block!] : [];
   });
+}
+
+const tails = new Map<string, boolean>();
+
+/** Whether the first letter reaches into the line below it, as Q does with its tail. */
+function hasTail(el: HTMLElement): boolean {
+  const letter = el.textContent?.match(FIRST_LETTER)?.[0].trim();
+  if (!letter) return false;
+  const { fontFamily, fontStyle, fontSize, lineHeight } = getComputedStyle(el);
+  const key = [letter, fontFamily, fontStyle, fontSize, lineHeight].join();
+  const known = tails.get(key);
+  if (known !== undefined) return known;
+  const pen = document.createElement('canvas').getContext('2d')!;
+  pen.font = `${fontStyle} 400 100px ${fontFamily}`;
+  const capital = pen.measureText('H').actualBoundingBoxAscent;
+  const [size, line] = [parseFloat(fontSize), parseFloat(lineHeight)];
+  const height = (CAP_LINES - 1) * line + (capital / 100) * size;
+  const tail = (pen.measureText(letter).actualBoundingBoxDescent / capital) * height;
+  tails.set(key, tail > line - ASCENDER * size);
+  return tails.get(key)!;
 }
 
 const widths = new Map<string, number>();
@@ -225,7 +246,7 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
         column,
         // From the first line into the last one, but not past them, or the blocks above and below give way too
         y: Math.max(0, Math.ceil((middle - lineHeight / 2) / STEP - 0.1) * STEP),
-        height: Math.round((CAP_LINES * lineHeight) / STEP) * STEP - 2 * STEP,
+        height: Math.round(((CAP_LINES + (hasTail(el) ? 1 : 0)) * lineHeight) / STEP) * STEP - 2 * STEP,
         width,
       };
     }
@@ -266,6 +287,7 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
   useEffect(() => {
     const loaded = () => {
       widths.clear();
+      tails.clear();
       setLoaded((times) => times + 1);
     };
     document.fonts.addEventListener('loadingdone', loaded);

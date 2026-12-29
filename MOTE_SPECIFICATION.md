@@ -216,7 +216,7 @@ Space was never empty.
 - **Flow**: Each section is one block of CSS columns as wide as all its pages. The browser breaks the lines, moves them on to the next column and adds pages as needed. Invisible pairs of floats (`pageFlow.ts`) cut out the margins, a head that runs across all columns, pictures and drop caps. The paragraphs are the same elements as on the scrolling page, so the caret, the keyboard and every gesture work alike.
 - **Columns**: One of `456px`, two of `219px`, three of `140px`, or `264` and `174px` for `62/38`, with `18px` between them.
 - **Alignment**: Text is justified only on pages of one column without a picture beside the paragraph. With two or more columns, and beside a picture, it is left-aligned with hyphens, which leaves no rivers. An explicit `align` always wins. `text-wrap: pretty` avoids a last line of one word where the browser can.
-- **Drop caps** take the measured width of the letter with its quotes. A column with less than `64px` left beside the letter has none.
+- **Drop caps** take the measured width of the letter with its quotes. A column with less than `64px` left beside the letter has none. A letter with a tail that reaches the fourth line, as in Q or Ç, keeps that line free too.
 - **Type**: Body `19/24px` on the rows of the page. Paragraphs are told apart by an indent. `/style` lines change the sizes as usual.
 - **Pictures** with `page` and `row` stay where they are, and text of every column flows around them. Text runs on the wider side of a picture in each column and jumps where less than `72px` is left. `wrap:outline` reads the outline from a small copy of the frame, with `12px` around it, so it follows circles and cut-outs. Pictures without a place are as wide as their column, until they are moved. A new picture is half as wide as the page, with text beside it. **Wrap** never changes the size of a picture on pages.
 - **Turning a note into pages** gives a picture that has text beside it a place on the page where its paragraph starts, on pages of one column. One Undo restores the exact source, and so does going back to Scrolling when nothing else changed, also after a restart.
@@ -256,7 +256,7 @@ Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw E
 | **Drag a picture to the side of the screen** | Rest within `30px` of the side for `500ms`, on fixed pages | Turns the page under the picture. Letting go puts it there, also in another section. No page goes away meanwhile. |
 | **Tap an empty fixed page** | | Starts a paragraph there. |
 | **Tap the page below the text** | On fixed pages | Puts the caret at the end of the text. |
-| **Enter while typing** | On fixed pages | Starts a new indented paragraph. `Backspace` at its start joins it to the one before. In the scrolling view, one Enter is a line break and a blank line starts a paragraph. |
+| **Enter while typing** | On fixed pages | Starts a new indented paragraph, at the start of a paragraph an empty one above it. One left empty leaves nothing behind. `Backspace` at the start joins it to the one before. In the scrolling view, one Enter is a line break and a blank line starts a paragraph. |
 | **Pull down at the top** | Drag down from the top of the page | Rests the page `40%` lower, within reach of the thumb, until it is scrolled or tapped. |
 | **Mouse** | | Click and drag work as in any editor. An unmoved hold or a right-click opens the dial, also on empty page. |
 | **Keyboard** | `Tab`, `Shift+F10` or the Menu key | Focus on text starts editing; the key opens the dial for what is in focus, or for the page. On fixed pages, arrows, `Page Up/Down`, `Home` and `End` turn the page when nothing is in focus, and arrows take a selected picture past the side to the next page. |
@@ -266,7 +266,7 @@ Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw E
 - If a range appears anyway, it becomes the mark and the browser's own is removed at once, but not while the keyboard composes or changes text.
 - Raw Edit, fields, the mouse and the keyboard keep their own selection and menus.
 
-**Cut, Copy and Paste** stand in a row above the bottom bar or the keyboard (`48px` tall), once the taps are over. With only a cursor there is just Paste, until something is typed. Copy writes plain words. Pasting them back inside Mote keeps their formatting. Each is one step to undo. Where the browser refuses the clipboard, a message says so and names the keyboard's paste button. Typing, on the screen or on a real keyboard, replaces marked words.
+**Cut, Copy and Paste** stand in a row above the bottom bar or the keyboard (`48px` tall), once the taps are over. With only a cursor there is just Paste, until something is typed. Copy writes plain words. Pasting them back inside Mote keeps their formatting. Words put into formatted text take over its look. Bold, italic and color end before a paragraph break and begin again after it, and joining two paragraphs makes them one again. Each is one step to undo. Where the browser refuses the clipboard, a message says so and names the keyboard's paste button. Typing, on the screen or on a real keyboard, replaces marked words.
 
 Word, sentence and paragraph boundaries are found in the visible text, with Unicode word characters `[\p{L}\p{N}_'-]`.
 
@@ -532,14 +532,14 @@ Pure computational logic is decoupled from React components for deterministic un
 
 ## 13. Verification, Automated Test Suite & Known Hardening Items
 
-### Automated Unit Test Coverage (156/156 Passing)
+### Automated Unit Test Coverage (164/164 Passing)
 Run via `npm test`:
 - **Solar Math (`7 tests`)**: Published sunrise/sunset times for five cities, a June day in San Francisco, time zone to coordinates, independence from the device clock zone, noon/midnight elevation bounds, phase threshold mapping, Daylight/Night/Dynamic pigment specs.
 - **Ripple Physics (`4 tests`)**: Active typing suppression, radial outward swell displacement, inner-zone micro-tracking boost, expired ripple pruning.
 - **Markdown & Z-Axis Parser (`11 tests`)** and **Inline Markdown (`6 tests`)**: Image shorthand, slash commands, titles, prose that round-trips without loss, bold and headings.
 - **Audio Scales & Keystrokes (`3 tests`)**: `A4 = 440Hz` / `C4 ≈ 262Hz` accuracy, Daylight/Night LPF & scale specs, vowel vs. consonant vs. punctuation acoustic classification.
 - **Gesture Selection (`4 tests`)**: Unicode word boundary detection, sentence punctuation boundary resolution, double-newline paragraph extraction.
-- **Saved Format (`52 tests`)**: `attrs` (6), `richText` (13), `noteModel` (24), `noteHistory` (4) and `fills` (5): lossless round trips, repeated attributes, edits that change only their own lines, lookalikes that stay prose, block identity, sections, undo grouping.
+- **Saved Format (`60 tests`)**: `attrs` (6), `richText` (18), `noteModel` (27), `noteHistory` (4) and `fills` (5): lossless round trips, repeated attributes, edits that change only their own lines, lookalikes that stay prose, block identity, sections, undo grouping.
 - **Layout & Dial (`69 tests`)**: `styles` (6), `pictures` (7), `pageGrid` (4), `pageFlow` (14), `dialGeometry` (11), `dialMenus` (12), `pictureMenus` (11), `pageTurns` (2) and `hints` (2): color contrast, picture attributes, snapping, wedge choice at every edge and against the spacing lane, circling, what each dial choice writes, room for text on fixed pages, outlines, hints that show once.
 
 ### Known Polish & Hardening Items for Next Iterations

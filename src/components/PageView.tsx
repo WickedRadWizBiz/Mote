@@ -43,7 +43,7 @@ interface PageViewProps {
   room: number; // Kept free below the page, for the keyboard or a panel
   header: React.ReactNode;
   onTextChange: (id: string, text: string) => void;
-  onDone: (id: string) => void;
+  onDone: (id: string, isGoingOn: boolean) => void;
   onChoosePicture: (id: string) => void;
 }
 

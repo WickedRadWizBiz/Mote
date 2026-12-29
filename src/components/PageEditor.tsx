@@ -7,20 +7,20 @@ import React, { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, use
 import { flushSync } from 'react-dom';
 import { DialCommand, capital, dragSpacing, setTextFills, shiftAlign, spacingFor, textFills } from '../utils/dialMenus';
 import { patchPictureLine } from '../utils/directives';
-import { readParagraphText, rewriteParagraph, textOffset, textRange, toVisibleOffset, visibleRange } from '../utils/editableText';
+import { readParagraphText, rewriteParagraph, sourceOffset, textOffset, textRange, visibleOffset, visibleRange } from '../utils/editableText';
 import { vibrate } from '../utils/haptics';
 import { copyWords, readWords } from '../utils/clipboard';
 import { parseMoteMarkdown } from '../utils/markdownParser';
 import { changeEnd } from '../utils/noteHistory';
 import { patchAttrs } from '../utils/attrs';
-import { NoteOp, freePlace, joinNote, pageAttrs, sectionOf, sectionsOf, textBefore } from '../utils/noteModel';
+import { NoteOp, freePlace, isEmptyText, joinNote, pageAttrs, sectionOf, sectionsOf, textBefore } from '../utils/noteModel';
 import { PAGE, PAGE_GRID, freePlaceOnPage, pageRect } from '../utils/pageFlow';
 import { COLUMNS, GAP, Place, ROW } from '../utils/pageGrid';
 import { lineBeforeTurn, rememberTurn } from '../utils/pageTurns';
 import { savePhoto } from '../utils/photoStore';
 import { MASK_NAMES, newShape, paperPlace, pickPage, placePatch, readPage, shapePlace, snapPatch } from '../utils/pictureMenus';
 import { Picture, ShapeName, readPicture } from '../utils/pictures';
-import { copyRange, insertAt, plainText, removeRange } from '../utils/richText';
+import { copyRange, insertAt, plainText, removeRange, visibleAt } from '../utils/richText';
 import { RippleSource } from '../utils/rippleMath';
 import { SolarPalette } from '../utils/solarMath';
 import { SWATCHES, isDarkPage, styleSheet, swatch } from '../utils/styles';
@@ -611,7 +611,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     if (!block) return;
     const text = insertAt(removeRange(block.text, start, end), start, put, formatted);
     flushSync(() => editor.apply([{ type: 'text', id, text }], group));
-    if (typedIn()?.dataset.block !== id) editor.settle(id);
+    if (typedIn()?.dataset.block !== id) editor.settle(id, typedIn() !== null);
   };
 
   /** The cursor before a visible character of a paragraph that is being typed in. */
@@ -632,7 +632,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const { session: since } = editor.latest();
     const typing = typedIn();
     const caret = window.getSelection();
-    const at = typing && caret?.focusNode && typing.contains(caret.focusNode) ? toVisibleOffset(typing, textOffset(typing, caret.focusNode, caret.focusOffset)) : 0;
+    const at = typing && caret?.focusNode && typing.contains(caret.focusNode) ? visibleOffset(typing, caret.focusNode, caret.focusOffset) : 0;
     const place = chosen ?? (typing && { id: typing.dataset.block!, start: at, end: at });
     const read = await readWords();
     if (!place || editor.latest().session !== since) return;
@@ -727,8 +727,9 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const selection = window.getSelection();
     if (!selection?.rangeCount || !el.contains(selection.getRangeAt(0).commonAncestorContainer)) return null;
     const { startContainer, startOffset, endContainer, endOffset } = selection.getRangeAt(0);
+    const place: [number, number] = [visibleOffset(el, startContainer, startOffset), visibleOffset(el, endContainer, endOffset)];
     rewriteParagraph(el, readParagraphText(el));
-    return [toVisibleOffset(el, textOffset(el, startContainer, startOffset)), toVisibleOffset(el, textOffset(el, endContainer, endOffset))];
+    return place;
   };
 
   /** Enter starts the next paragraph, in the way the note is saved: with a blank line between them. */
@@ -738,14 +739,17 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     if (!place) return;
     const [start, end] = place;
     const block = editor.latest().note.blocks.find((b) => b.id === id);
-    if (!block || (start === 0 && end === 0)) return; // An empty paragraph is enough
+    if (!block || isEmptyText(block)) return; // An empty paragraph is enough
     let next = note;
     flushSync(() => {
       setIsCaretNew(false);
       next = editor.apply([...(end > start ? [{ type: 'text' as const, id, text: removeRange(block.text, start, end) }] : []), { type: 'split', id, at: start }]);
     });
-    const added = blockElement(next.blocks[next.blocks.findIndex((b) => b.id === id) + 1]?.id);
+    // At the start the cursor stays with its words, below the empty paragraph
+    const isAbove = start === 0 && next.blocks.find((b) => b.id === id)?.text !== '';
+    const added = isAbove ? null : blockElement(next.blocks[next.blocks.findIndex((b) => b.id === id) + 1]?.id);
     if (added) beginEditing(added, 0);
+    else placeCaret(el, 0);
   };
 
   /** Backspace at the start of a paragraph puts it at the end of the one before it. */
@@ -755,6 +759,11 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const before = textBefore(editor.latest().note, id);
     const into = blockElement(before?.id);
     if (!place || place[0] !== 0 || place[1] !== 0 || !before || !into) return false;
+    if (isEmptyText(before)) {
+      flushSync(() => editor.apply([{ type: 'joinText', id }]));
+      placeCaret(el, 0);
+      return true;
+    }
     // The cursor goes first, so that the paragraph it was in can go
     beginEditing(into, 0);
     const length = plainText(readParagraphText(el)).length;
@@ -769,12 +778,13 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     if (!isFixed || !el || e.inputType !== 'insertParagraph' || isBreaking.current) return;
     const selection = window.getSelection();
     if (!selection?.focusNode) return;
-    const at = textOffset(el, selection.focusNode, selection.focusOffset);
+    const at = sourceOffset(el, selection.focusNode, selection.focusOffset);
     const text = readParagraphText(el);
     const breakAt = text[at - 1] === '\n' ? at - 1 : text[at] === '\n' ? at : -1;
     if (breakAt < 0) return;
-    flushSync(() => editor.apply([{ type: 'text', id: el.dataset.block!, text: text.slice(0, breakAt) + text.slice(breakAt + 1) }], `text:${el.dataset.block}`));
-    selectText(el, breakAt);
+    const whole = text.slice(0, breakAt) + text.slice(breakAt + 1);
+    flushSync(() => editor.apply([{ type: 'text', id: el.dataset.block!, text: whole }], `text:${el.dataset.block}`));
+    placeCaret(el, visibleAt(whole, breakAt));
     splitAtCaret(el);
   });
 
