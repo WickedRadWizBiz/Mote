@@ -451,7 +451,8 @@ export function usePictureDrag(
       const isTwisted = noticeTwist(drag);
       if (!drag.started) {
         const [dx, dy] = [Math.abs(drag.x - drag.startX), Math.abs(drag.y - drag.startY)];
-        if (drag.pans && dy > dx * STEEP && dy > TURN_SLOP) {
+        if (drag.pans && dy > dx * STEEP) {
+          if (dy <= HOLD_SLOP) return; // A thumb often twitches before it goes its way
           drag = null;
           isPressed.current = false;
           return;
