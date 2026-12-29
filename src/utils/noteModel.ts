@@ -8,19 +8,22 @@ import {
   StyleName,
   isPageLine,
   isTextLine,
+  parseMaskLine,
   parsePictureLine,
   parseStyleLine,
   parseTextLine,
+  patchMaskLine,
   patchPictureLine,
   patchTextLine,
 } from './directives';
 import { getHeadingLevel } from './inlineMarkdown';
 import { parseMoteMarkdown, splitProseSource } from './markdownParser';
+import { readPicture } from './pictures';
 import { RangePatch, patchRange } from './richText';
 
 export interface Block {
   id: string;
-  kind: 'text' | 'picture';
+  kind: 'text' | 'picture' | 'mask';
   attrsLine: string; // The /text line right above, with its line break, or ''
   text: string;
 }
@@ -38,7 +41,10 @@ export type NoteOp =
   | { type: 'pageAttrs'; section: number; patch: AttrPatch }
   | { type: 'insert'; beforeId: string | null; source: string }
   | { type: 'move'; id: string; beforeId: string | null }
-  | { type: 'remove'; id: string };
+  | { type: 'remove'; id: string }
+  | { type: 'mask'; ref: string; patch?: AttrPatch; words?: string }
+  | { type: 'moveMask'; ref: string; by: 1 | -1 }
+  | { type: 'removeMask'; ref: string };
 
 let idCount = 0;
 const newId = () => `b${++idCount}`;
@@ -52,10 +58,11 @@ export function joinNote({ blocks, gaps }: Note): string {
 function splitNote(raw: string): Note {
   const { gaps, paragraphs } = splitProseSource(raw, parseMoteMarkdown(raw).proseLineNumbers);
   const blocks = paragraphs.map((text, i): Block => {
-    const isPicture = parsePictureLine(text) !== null;
-    const attrsLine = isPicture ? '' : takeTextLine(gaps[i]);
+    // The parser leaves only those mask lines that stand between the paragraphs
+    const kind = parsePictureLine(text) ? 'picture' : parseMaskLine(text)?.isPlaced ? 'mask' : 'text';
+    const attrsLine = kind === 'text' ? takeTextLine(gaps[i]) : '';
     gaps[i] = gaps[i].slice(0, gaps[i].length - attrsLine.length);
-    return { id: '', kind: isPicture ? 'picture' : 'text', attrsLine, text };
+    return { id: '', kind, attrsLine, text };
   });
   return { blocks, gaps };
 }
@@ -116,6 +123,7 @@ function updateBlock(note: Note, id: string, update: (block: Block) => Block): N
 function patchBlock(note: Note, id: string, patch: AttrPatch, style?: StyleName): Note {
   const changed = updateBlock(note, id, (block) => {
     if (block.kind === 'picture') return { ...block, text: patchPictureLine(block.text, patch) };
+    if (block.kind === 'mask') return { ...block, text: patchMaskLine(block.text, patch) };
     let attrsLine = patchTextLine(block.attrsLine, patch, style);
     const look = parseTextLine(attrsLine);
     // "/text body" alone says nothing, except above a heading
@@ -123,7 +131,8 @@ function patchBlock(note: Note, id: string, patch: AttrPatch, style?: StyleName)
     return { ...block, attrsLine };
   });
   // The /text line may have been all that kept this paragraph apart from the one above
-  if (splitNote(joinNote(changed)).blocks.length === note.blocks.length) return changed;
+  const paragraphs = (n: Note) => splitNote(joinNote(n)).blocks.length;
+  if (paragraphs(changed) >= paragraphs(note)) return changed;
   return updateBlock(note, id, (block) => ({ ...block, attrsLine: '/text body\n' }));
 }
 
@@ -203,6 +212,71 @@ function moveBlock(note: Note, id: string, beforeId: string | null): Note {
   return { ...moved, blocks: moved.blocks.map((block, i) => ({ ...block, id: ids[i] })) };
 }
 
+/** A picture that stands beside, behind or over the paragraph after it, and is placed from its top. */
+function isAttached(note: Note, index: number): boolean {
+  const block = note.blocks[index];
+  const picture = block?.kind === 'picture' ? readPicture(block.text) : null;
+  if (!picture || (picture.layer === 'text' && picture.wrap === 'jump')) return false;
+  return note.blocks.slice(index + 1).some(({ kind }) => kind === 'text');
+}
+
+/** The nearest place at or above this one that does not part a picture from its paragraph. */
+export function freePlace(note: Note, beforeId: string | null): string | null {
+  let index = beforeId === null ? note.blocks.length : indexOf(note, beforeId);
+  while (index > 0 && isAttached(note, index - 1)) index--;
+  return note.blocks[index]?.id ?? null;
+}
+
+/** Masks at the top are "top:0", "top:1"… in the order they are written. The others are blocks. */
+const topMask = (ref: string) => ref.match(/^top:(\d+)$/)?.[1];
+const topMasks = (note: Note) => findLines(note, (line) => parseMaskLine(line) !== null);
+
+/** The /clip or /punch line that a mask on the page comes from. */
+export function maskLine(note: Note, ref: string): string | null {
+  const at = topMask(ref);
+  const spot = at === undefined ? null : topMasks(note)[Number(at)];
+  if (spot) return note.gaps[spot.gap].split('\n')[spot.line];
+  return note.blocks.find(({ id, kind }) => id === ref && kind === 'mask')?.text ?? null;
+}
+
+/** Writes another line in place of a mask at the top. null takes it out. */
+function replaceTopMask(note: Note, at: number, text: string | null): Note {
+  const spot = topMasks(note)[at];
+  if (!spot) return note;
+  const lines = note.gaps[spot.gap].split('\n');
+  const isBetweenBlanks = lines[spot.line - 1] === '' && lines[spot.line + 1] === '';
+  lines.splice(spot.line, text === null && isBetweenBlanks ? 2 : 1, ...(text === null ? [] : [text]));
+  return { ...note, gaps: note.gaps.map((gap, i) => (i === spot.gap ? lines.join('\n') : gap)) };
+}
+
+/** Past the next paragraph, together with the pictures that belong to it. */
+function moveMask(note: Note, ref: string, by: 1 | -1): Note {
+  const at = topMask(ref);
+  const line = maskLine(note, ref);
+  if (!line) return note;
+  if (at !== undefined) {
+    if (by < 0 || note.blocks.length === 0) return note;
+    const rest = replaceTopMask(note, Number(at), null);
+    let next = 1;
+    while (next < rest.blocks.length && isAttached(rest, next - 1)) next++;
+    return insertBlocks(rest, rest.blocks[next]?.id ?? null, patchMaskLine(line, { here: true }));
+  }
+  const index = indexOf(note, ref);
+  const others = removeBlock(note, ref);
+  let place = index + by;
+  while (place > 0 && place < others.blocks.length && isAttached(others, place - 1)) place += by;
+  if (place < 0 || place > others.blocks.length) return note;
+  return moveBlock(note, ref, others.blocks[place]?.id ?? null);
+}
+
+function changeMask(note: Note, ref: string, patch: AttrPatch, words?: string): Note {
+  const line = maskLine(note, ref);
+  if (!line) return note;
+  const text = patchMaskLine(line, patch, words);
+  const at = topMask(ref);
+  return at === undefined ? updateBlock(note, ref, (block) => ({ ...block, text })) : replaceTopMask(note, Number(at), text);
+}
+
 export function applyOp(note: Note, op: NoteOp): Note {
   switch (op.type) {
     case 'text':
@@ -221,6 +295,12 @@ export function applyOp(note: Note, op: NoteOp): Note {
       return moveBlock(note, op.id, op.beforeId);
     case 'remove':
       return removeBlock(note, op.id);
+    case 'mask':
+      return changeMask(note, op.ref, op.patch ?? {}, op.words);
+    case 'moveMask':
+      return moveMask(note, op.ref, op.by);
+    case 'removeMask':
+      return topMask(op.ref) === undefined ? removeBlock(note, op.ref) : replaceTopMask(note, Number(topMask(op.ref)), null);
   }
 }
 

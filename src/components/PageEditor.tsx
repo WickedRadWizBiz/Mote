@@ -11,10 +11,10 @@ import { textOffset, visibleRange } from '../utils/editableText';
 import { vibrate } from '../utils/haptics';
 import { parseMoteMarkdown } from '../utils/markdownParser';
 import { changeEnd } from '../utils/noteHistory';
-import { NoteOp, joinNote, pageAttrs } from '../utils/noteModel';
+import { NoteOp, freePlace, joinNote, pageAttrs } from '../utils/noteModel';
 import { COLUMNS, GAP, ROW } from '../utils/pageGrid';
 import { savePhoto } from '../utils/photoStore';
-import { newShape, pickPage, placePatch, readPage, snapPatch } from '../utils/pictureMenus';
+import { MASK_NAMES, newShape, pickPage, placePatch, readPage, snapPatch } from '../utils/pictureMenus';
 import { Picture, ShapeName, readPicture } from '../utils/pictures';
 import { RippleSource } from '../utils/rippleMath';
 import { SolarPalette } from '../utils/solarMath';
@@ -23,7 +23,7 @@ import { NoteEditor } from '../utils/useNote';
 import { usePhotos } from '../utils/usePhotos';
 import { Dial } from './Dial';
 import { beginEditing } from './EditableParagraph';
-import { FillPanel } from './FillPanel';
+import { FillPanel, FillSubject } from './FillPanel';
 import { MoteBar } from './MoteBar';
 import { PageSheet, PictureUse, Sheet } from './PageSheet';
 import { SpatialCanvas } from './SpatialCanvas';
@@ -31,7 +31,12 @@ import {
   PageTarget,
   TextTarget,
   focusedTarget,
+  maskAt,
+  maskOf,
+  pictureAt,
+  pictureBehind,
   pictureChoiceOf,
+  pictureUnder,
   selectionAt,
   selectionTarget,
   showChoice,
@@ -55,6 +60,8 @@ const NARROW_PX = 480;
 const NARROW_COLUMN_PX = 300;
 const NEW_TEXT = 'Begin writing here';
 
+const isMenuKey = (e: { key: string; shiftKey: boolean }) => e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey);
+
 interface PageEditorProps {
   editor: NoteEditor;
   palette: SolarPalette;
@@ -71,15 +78,6 @@ interface PageEditorProps {
 const pagePatch = (key: 'columns' | 'guides', value: string): NoteOp[] => pickPage(key, value).ops ?? [];
 
 const isBeside = (picture: Picture) => picture.layer === 'text' && picture.wrap !== 'jump';
-
-const pictureAt = (target: EventTarget | null) => {
-  const el = (target as HTMLElement | null)?.closest<HTMLElement>('[data-picture], [data-select]');
-  return el?.dataset.picture ?? el?.dataset.select ?? null;
-};
-
-/** The picture under a point, also when text covers it. */
-const pictureUnder = (x: number, y: number) =>
-  document.elementsFromPoint(x, y).map(pictureAt).find((id) => id !== null) ?? null;
 
 function loadSize(src: string): Promise<{ width: number; height: number }> {
   return new Promise((resolve, reject) => {
@@ -132,6 +130,17 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const textStyles = useMemo(() => styleSheet(parsedDoc.styleLines, isLoose), [parsedDoc.styleLines, isLoose]);
   const savedStyles = useMemo(() => styleSheet(saved.styleLines, isLoose), [saved, isLoose]);
 
+  // Whatever was open belongs to the note it was opened in
+  const [session, setSession] = useState(editor.session);
+  if (session !== editor.session) {
+    setSession(editor.session);
+    setSheet(null);
+    setSelected(null);
+    setChosen(null);
+    setFilling(null);
+    setGridGuide(null);
+  }
+
   const selectedId = selected && shown.blocks.some((b) => b.id === selected.id) ? selected.id : null;
 
   // Layout must know the width before the first paint, or narrow notes would jump
@@ -152,17 +161,17 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   };
   const patchPicture = (id: string, patch: Extract<NoteOp, { type: 'blockAttrs' }>['patch']) => editor.apply([{ type: 'blockAttrs', id, patch }]);
 
-  /** Where something new goes: before the first paragraph whose middle is below this height. */
+  /** Where something new goes: before the first paragraph whose middle is below this height, and its pictures. */
   const placeAt = (clientY: number): string | null => {
     const top = clientY - contentRef.current!.getBoundingClientRect().top;
-    return measureAnchors(contentRef.current!).find((a) => (a.top + a.bottom) / 2 > top)?.id ?? null;
+    return freePlace(note, measureAnchors(contentRef.current!).find((a) => (a.top + a.bottom) / 2 > top)?.id ?? null);
   };
   const placeInView = () => placeAt(window.innerHeight * 0.45);
 
   /** Applies a change right away and returns the id of the block it added. */
   const insert = (beforeId: string | null, source: string): string | undefined => {
-    const known = new Set(note.blocks.map((b) => b.id));
-    let next = note;
+    let next = editor.latest().note;
+    const known = new Set(next.blocks.map((b) => b.id));
     flushSync(() => {
       next = editor.apply([{ type: 'insert', beforeId, source }]);
     });
@@ -181,8 +190,17 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     blockElement(id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
 
+  /** Loading takes a moment, and another note may be open by then. */
+  const isStillOpen = (since: number) => {
+    if (editor.latest().session === since) return true;
+    onNotice('Picture not added: another note is open');
+    return false;
+  };
+
   const addPicture = async (beforeId: string | null, url: string, src: string) => {
+    const { session: since } = editor.latest();
     const { width, height } = await loadSize(src);
+    if (!isStillOpen(since)) return;
     const rows = Math.min(24, Math.max(4, Math.round((columnWidthNow() * height) / width / ROW)));
     insertPicture(beforeId, patchPictureLine('![Picture](new)', placePatch({ col: 1, span: COLUMNS, rows, down: 0 }), { url }));
   };
@@ -194,10 +212,12 @@ export const PageEditor: React.FC<PageEditorProps> = ({
 
   /** Takes in a file or an address, and says so when there is no picture in it. */
   const takeFile = async (file: File): Promise<string | null> => {
+    const { session: since } = editor.latest();
     const src = URL.createObjectURL(file);
     try {
       await loadSize(src);
-      return await savePhoto(file);
+      const url = await savePhoto(file);
+      return isStillOpen(since) ? url : null;
     } catch {
       onNotice("This picture can't be opened");
       return null;
@@ -206,9 +226,10 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     }
   };
   const takeAddress = async (url: string): Promise<string | null> => {
+    const { session: since } = editor.latest();
     try {
       await loadSize(photos.src(url) ?? url);
-      return url;
+      return isStillOpen(since) ? url : null;
     } catch {
       onNotice('No picture at this address');
       return null;
@@ -220,7 +241,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const url = await taken;
     if (!url) return;
     if (use.to === 'swap') {
-      const block = editor.note.blocks.find((b) => b.id === use.id);
+      const block = editor.latest().note.blocks.find((b) => b.id === use.id);
       if (block) editor.apply([{ type: 'text', id: use.id, text: patchPictureLine(block.text, { crop: null, zoom: null }, { url }) }]);
       return;
     }
@@ -285,6 +306,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const fillsOf = (target: PageTarget): string[] | null => {
     if (target.kind === 'page') return readPage(pageAttrs(saved.pageLines)).fills;
     if (target.kind === 'picture') return pictureById(target.id)?.fills ?? null;
+    if (target.kind === 'mask') return maskOf(note, target.ref)?.fills ?? null;
     const choice = textChoiceOf(note, savedStyles, target);
     return choice && textFills(choice);
   };
@@ -292,12 +314,21 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const fillOp = (target: PageTarget, values: string[]): NoteOp[] => {
     if (target.kind === 'page') return [{ type: 'pageAttrs', section: 0, patch: { fill: values } }];
     if (target.kind === 'picture') return [{ type: 'blockAttrs', id: target.id, patch: { fill: values } }];
-    const choice = textChoiceOf(editor.note, savedStyles, target);
+    if (target.kind === 'mask') return [{ type: 'mask', ref: target.ref, patch: { fill: values } }];
+    const choice = textChoiceOf(editor.latest().note, savedStyles, target);
     return choice ? [setTextFills(choice, values)] : [];
   };
 
   const filled = filling && fillsOf(filling);
-  const fillSubject = filling?.kind === 'picture' ? (pictureById(filling.id)?.shape ? 'shape' : 'picture') : (filling?.kind ?? 'page');
+  const describeFilling = (): { subject: FillSubject; name: string } => {
+    if (filling?.kind === 'text') return { subject: 'text', name: 'Text' };
+    if (filling?.kind === 'mask') {
+      const mode = maskOf(note, filling.ref)?.mode ?? 'clip';
+      return { subject: mode === 'clip' ? 'text' : 'shape', name: MASK_NAMES[mode] };
+    }
+    const picture = filling?.kind === 'picture' ? pictureById(filling.id) : null;
+    return picture ? { subject: picture.shape ? 'shape' : 'picture', name: picture.alt || 'Picture' } : { subject: 'page', name: 'Page' };
+  };
 
   /** Pictures already in the note, to fill something else with. */
   const notePictures = () => {
@@ -310,7 +341,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   useLayoutEffect(() => {
     if (!filling || filling.kind === 'page') return;
     const panel = document.querySelector('.fill-panel')?.getBoundingClientRect();
-    const box = blockElement(filling.id)?.getBoundingClientRect();
+    const box = (filling.kind === 'mask' ? contentRef.current?.querySelector(`[data-mask="${filling.ref}"]`) : blockElement(filling.id))?.getBoundingClientRect();
     const hidden = panel && box ? Math.min(box.bottom - panel.top + PANEL_ROOM, box.top - 80) : 0;
     if (hidden > 0) scrollerRef.current?.scrollBy({ top: hidden, behavior: 'smooth' });
   }, [filling]);
@@ -321,6 +352,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     if (command === 'fill') return setFilling(target);
     if (command === 'add-picture') return setSheet({ kind: 'picture', use: { to: 'add', beforeId: placeAt(target.y) } });
     if (command.startsWith('add-')) return addShape(placeAt(target.y), command.slice(4) as ShapeName);
+    if (target.kind === 'mask' && command === 'words') setSheet({ kind: 'words', ref: target.ref });
     if (target.kind !== 'picture') return;
     if (command === 'inside') goInside(target.id);
     if (command === 'snap') toggleSnap(target.id);
@@ -332,14 +364,16 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const dial = usePageDial({ editor, sheet: textStyles, savedSheet: savedStyles, page, content: contentRef, onCommand: runCommand });
   const returnFocus = useRef<{ el: HTMLElement; offset: number } | null>(null); // Only when opened from the keyboard
 
-  const targetAt = (el: HTMLElement, x: number, y: number) => {
+  const targetAt = (el: HTMLElement, x: number, y: number): PageTarget => {
+    const ref = maskAt(el);
+    if (ref) return { kind: 'mask', ref };
     const text = textAt(el);
     const range = text && selectionAt(text, x, y);
     if (text && range) return selectionTarget(text, range);
     const word = text && wordTarget(text, x, y);
     if (word) return word;
     const id = pictureUnder(x, y);
-    return id ? { kind: 'picture' as const, id } : { kind: 'page' as const };
+    return id ? { kind: 'picture', id } : { kind: 'page' };
   };
 
   const openDial = (target: DialTarget) => {
@@ -376,7 +410,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     if (isRawEdit || filling || target.closest('button, input, textarea, [data-no-hold]')) return false;
     const text = textAt(target);
     // While typing, a hold is the phone's own: select, copy, paste
-    return !text?.isContentEditable || selectionAt(text, x, y) !== null;
+    return !text?.isContentEditable || selectionAt(text, x, y) !== null || pictureBehind(target, x, y) !== null;
   };
 
   const isHeld = useHold(scrollerRef, {
@@ -386,13 +420,12 @@ export const PageEditor: React.FC<PageEditorProps> = ({
 
   useTextTaps(scrollerRef, {
     isHeld,
+    isPicture: (e) => pictureBehind(e.target, e.clientX, e.clientY) !== null,
     onStep: (step) => {
       setChosen(null);
       showHint(step === 'paragraph' ? null : step);
     },
   });
-  usePullDown(scrollerRef, contentRef, isHeld);
-
   const resolveDrag = (drag: TextDrag): { label: string; ops: NoteOp[] } | null => {
     const target = drag.kind === 'spacing' ? drag.target : { kind: 'text' as const, id: drag.id, scope: 'paragraph' as const, start: 0, end: 0 };
     const choice = textChoiceOf(note, savedStyles, target);
@@ -405,8 +438,9 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     return key && dragSpacing(choice, key, drag.distance);
   };
   const textDrag = useTextDrag(scrollerRef, { isHeld, resolve: resolveDrag, onPreview: editor.preview, onCommit: (ops) => editor.apply(ops) });
-  const wasDragged = usePictureDrag(scrollerRef, contentRef, {
+  const { wasDragged, isPressed } = usePictureDrag(scrollerRef, contentRef, {
     note,
+    selectedId,
     insideId: selected?.isInside ? selectedId : null,
     isHeld,
     onPreview: editor.preview,
@@ -416,6 +450,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
       setGridGuide(guide);
     },
   });
+  usePullDown(scrollerRef, contentRef, () => isHeld() || isPressed());
 
   // Follows the words while their size changes under the dial
   useLayoutEffect(() => {
@@ -428,8 +463,10 @@ export const PageEditor: React.FC<PageEditorProps> = ({
 
   const onClick = useEffectEvent((e: MouseEvent) => {
     if (isHeld() || wasDragged() || (e.target as HTMLElement).closest('button')) return;
-    const id = pictureAt(e.target);
-    if (!textAt(e.target)) setChosen(null);
+    const behind = pictureBehind(e.target, e.clientX, e.clientY);
+    const id = pictureAt(e.target) ?? behind;
+    if (behind || !textAt(e.target)) setChosen(null);
+    if (behind) (document.activeElement as HTMLElement | null)?.blur(); // Typing is over
     if (id) tapPicture(id);
     else setSelected(null);
   });
@@ -443,11 +480,11 @@ export const PageEditor: React.FC<PageEditorProps> = ({
 
   const onContextMenu = useEffectEvent((e: PointerEvent) => {
     const target = e.target as HTMLElement;
-    if (target.isContentEditable || target.closest('textarea, input')) return;
-    const isBlock = target.closest('.mote-text, [data-picture], [data-select]') !== null;
-    if (isBlock || e.pointerType === 'touch') e.preventDefault();
+    if (target.isContentEditable || target.closest('textarea, input, button')) return;
+    if (isRawEdit && e.pointerType === 'mouse') return;
+    e.preventDefault();
     // With a mouse the right button opens the dial right away
-    if (isBlock && e.pointerType === 'mouse' && !dial.target) {
+    if (e.pointerType === 'mouse' && !dial.target) {
       openDial({ ...targetAt(target, e.clientX, e.clientY), x: e.clientX, y: e.clientY, isHeld: false });
     }
   });
@@ -460,6 +497,11 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   });
 
   const onWindowKey = useEffectEvent((e: KeyboardEvent) => {
+    // With nothing in focus, the page itself is meant
+    if (isMenuKey(e) && document.activeElement === document.body && !isRawEdit && !dial.target) {
+      e.preventDefault();
+      openDialFromKeyboard(scrollerRef.current!);
+    }
     if (!(e.ctrlKey || e.metaKey) || (e.target as HTMLElement).tagName === 'INPUT') return;
     const key = e.key.toLowerCase();
     if (key !== 'z' && key !== 'y') return;
@@ -493,12 +535,14 @@ export const PageEditor: React.FC<PageEditorProps> = ({
 
   const openDialFromKeyboard = (el: HTMLElement) => {
     const id = pictureAt(el);
+    const ref = maskAt(el);
     const text = textAt(el);
     const { left, top, width, height } = el.getBoundingClientRect();
     const center = { x: left + width / 2, y: top + height / 2, isHeld: false, isFromKeyboard: true };
     const caret = window.getSelection();
     const offset = text && caret?.anchorNode && text.contains(caret.anchorNode) ? textOffset(text, caret.anchorNode, caret.anchorOffset) : 0;
     if (id) openDial({ kind: 'picture', id, ...center });
+    else if (ref) openDial({ kind: 'mask', ref, ...center });
     else if (text) {
       const focused = focusedTarget(text);
       if (!focused) return;
@@ -512,7 +556,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const id = pictureAt(target);
     const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
 
-    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+    if (isMenuKey(e) || (maskAt(target) && (e.key === 'Enter' || e.key === ' '))) {
       if (target.closest('textarea, button')) return;
       openDialFromKeyboard(target);
     } else if (id && (e.key === 'Enter' || e.key === ' ')) {
@@ -639,7 +683,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
         <PageSheet
           sheet={sheet}
           page={page}
-          description={sheet.kind === 'describe' ? (pictureById(sheet.id)?.alt ?? '') : ''}
+          description={sheet.kind === 'describe' ? (pictureById(sheet.id)?.alt ?? '') : sheet.kind === 'words' ? (maskOf(note, sheet.ref)?.text ?? '') : ''}
           raw={editor.raw}
           blocks={note.blocks}
           onSheet={setSheet}
@@ -649,6 +693,10 @@ export const PageEditor: React.FC<PageEditorProps> = ({
           onReplace={replaceAndShowTop}
           onChangePage={(key, value) => editor.apply(pagePatch(key, value))}
           onDescribe={changeDescription}
+          onWords={(ref, words) => {
+            setSheet(null);
+            editor.apply([{ type: 'mask', ref, words }]);
+          }}
           onFile={(use, file) => applyPicture(use, file, takeFile(file))}
           onAddress={(use, url) => applyPicture(use, null, takeAddress(url))}
         />
@@ -656,9 +704,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
 
       {filling && filled && (
         <FillPanel
-          key={filling.kind === 'page' ? 'page' : filling.id}
-          subject={fillSubject}
-          name={filling.kind === 'text' ? 'Text' : filling.kind === 'page' ? 'Page' : pictureById(filling.id)!.alt || 'Picture'}
+          key={filling.kind === 'page' ? 'page' : filling.kind === 'mask' ? filling.ref : filling.id}
+          {...describeFilling()}
           values={filled}
           pictures={notePictures()}
           onPreview={(values) => editor.preview(values && fillOp(filling, values))}

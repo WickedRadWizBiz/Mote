@@ -1,11 +1,11 @@
 /**
  * The press-and-hold dial. Opens under the thumb, picks by sliding and letting go or by tapping,
- * and changes a value by circling. A half circle that faces the page near an edge. On text, a first
+ * and changes a value by circling. Near an edge, the part of a circle that faces the page. On text, a first
  * slide straight to the side changes the spacing instead.
  */
 
 import React, { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DIAL_RADIUS, DialShape, HUB_RADIUS, LABEL_RADIUS, Lanes, dialShape, isInLane, pointAt, spacingLanes, turnDelta, wedgeAt, wedges } from '../utils/dialGeometry';
+import { DialShape, HUB_RADIUS, Lanes, dialShape, isInLane, labelAt, pointAt, slideTo, spacingLanes, turnDelta, wedgeAt, wedges } from '../utils/dialGeometry';
 import { DialItem, DialMenu } from '../utils/dialMenus';
 import { vibrate } from '../utils/haptics';
 
@@ -14,7 +14,8 @@ const REST_MS = 180;
 const DEGREES_PER_STEP = 12;
 const GAP = 2.5; // Half the space between two wedges
 const RING_GAP = 6;
-const END_LABEL_RADIUS = 106; // The ends of a half dial are wide enough for a word only further out
+const MIN_PILL_TOP = 8;
+const LABEL_ROOM = 32; // Words stay at least this far from the side of the screen
 
 interface DialProps {
   x: number;
@@ -40,22 +41,23 @@ interface Press {
   turned: number;
   isArmed: boolean;
   isOnHub: boolean; // Pressed in the middle, which is no choice
+  isSlide: boolean; // The press that opened the dial: its direction counts, not the place
 }
 
 /** One wedge with even gaps on all sides, drawn in a box around the center of the dial. */
-function wedgePath({ start, end }: { start: number; end: number }): string {
+function wedgePath({ start, end }: { start: number; end: number }, outer: number): string {
   const inner = HUB_RADIUS + RING_GAP;
   const inset = (radius: number) => (Math.asin(GAP / radius) * 180) / Math.PI;
   const at = (angle: number, radius: number) => {
     const { x, y } = pointAt(angle, radius);
-    return `${(x + DIAL_RADIUS).toFixed(2)} ${(y + DIAL_RADIUS).toFixed(2)}`;
+    return `${(x + outer).toFixed(2)} ${(y + outer).toFixed(2)}`;
   };
-  const [outerGap, innerGap] = [inset(DIAL_RADIUS), inset(inner)];
+  const [outerGap, innerGap] = [inset(outer), inset(inner)];
   const large = end - start > 180 ? 1 : 0;
   return [
     `M ${at(start + innerGap, inner)}`,
-    `L ${at(start + outerGap, DIAL_RADIUS)}`,
-    `A ${DIAL_RADIUS} ${DIAL_RADIUS} 0 ${large} 1 ${at(end - outerGap, DIAL_RADIUS)}`,
+    `L ${at(start + outerGap, outer)}`,
+    `A ${outer} ${outer} 0 ${large} 1 ${at(end - outerGap, outer)}`,
     `L ${at(end - innerGap, inner)}`,
     `A ${inner} ${inner} 0 ${large} 0 ${at(start + innerGap, inner)} Z`,
   ].join(' ');
@@ -73,7 +75,7 @@ export const Dial: React.FC<DialProps> = ({ x, y, isHeld, isFromKeyboard, menu, 
   const [spacing, setSpacing] = useState<string | null>(null);
   const [showsFocus, setShowsFocus] = useState(isFromKeyboard);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const press = useRef<Press | null>(isHeld ? { startX: x, startY: y, x, y, turned: 0, isArmed: false, isOnHub: false } : null);
+  const press = useRef<Press | null>(isHeld ? { startX: x, startY: y, x, y, turned: 0, isArmed: false, isOnHub: false, isSlide: true } : null);
   const pressedOutside = useRef(false);
   const rest = useRef<{ timer: number; x: number; y: number } | null>(null);
   const lastPress = useRef(0);
@@ -87,7 +89,7 @@ export const Dial: React.FC<DialProps> = ({ x, y, isHeld, isFromKeyboard, menu, 
 
   const openItem = menu.items.find((item) => item.id === openId) ?? null;
   const items = openItem?.options ?? menu.items;
-  const arcs = wedges(shape.half, items.length);
+  const arcs = wedges(shape, items.length);
   const hasLanes = menu.spacing && !openItem;
   const lanesFrom = (startX: number, startY: number) => spacingLanes(shape, items.length, { x: startX, y: startY });
 
@@ -136,6 +138,9 @@ export const Dial: React.FC<DialProps> = ({ x, y, isHeld, isFromKeyboard, menu, 
     rest.current = { x: atX, y: atY, timer: window.setTimeout(() => startLive(item.id), REST_MS) };
   };
 
+  const wedgeOf = ({ isSlide, startX, startY, x: atX, y: atY }: Press) =>
+    isSlide ? slideTo(shape, items.length, { x: startX, y: startY }, atX, atY) : wedgeAt(shape, items.length, atX, atY);
+
   const moveTo = (atX: number, atY: number) => {
     const now = press.current;
     if (!now) return;
@@ -162,7 +167,7 @@ export const Dial: React.FC<DialProps> = ({ x, y, isHeld, isFromKeyboard, menu, 
       }
       now.isArmed = true;
     }
-    const index = now.isArmed ? wedgeAt(shape, items.length, atX, atY) : null;
+    const index = now.isArmed ? wedgeOf(now) : null;
     if (index !== hover) {
       if (index !== null) vibrate(4);
       setHover(index);
@@ -194,7 +199,7 @@ export const Dial: React.FC<DialProps> = ({ x, y, isHeld, isFromKeyboard, menu, 
     if (!isDone) return setHover(null);
     if (!now) return onClose();
     if (now.isOnHub && !now.isArmed) return chooseHub();
-    const index = now.isArmed ? wedgeAt(shape, items.length, now.x, now.y) : null;
+    const index = now.isArmed ? wedgeOf(now) : null;
     if (index === null) setHover(null);
     else choose(items[index]);
   };
@@ -207,13 +212,13 @@ export const Dial: React.FC<DialProps> = ({ x, y, isHeld, isFromKeyboard, menu, 
     const { clientX, clientY } = e;
     lastPress.current = performance.now();
     const distance = Math.hypot(clientX - shape.cx, clientY - shape.cy);
-    const index = distance <= DIAL_RADIUS + 6 ? wedgeAt(shape, items.length, clientX, clientY) : null;
+    const index = distance <= shape.radius + 6 ? wedgeAt(shape, items.length, clientX, clientY) : null;
     const isOnHub = distance < HUB_RADIUS;
     if (index === null && !isOnHub) {
       pressedOutside.current = true;
       return;
     }
-    press.current = { startX: clientX, startY: clientY, x: clientX, y: clientY, turned: 0, isArmed: !isOnHub, isOnHub };
+    press.current = { startX: clientX, startY: clientY, x: clientX, y: clientY, turned: 0, isArmed: !isOnHub, isOnHub, isSlide: false };
     if (index === null) return;
     setHover(index);
     waitForRest(items[index], clientX, clientY);
@@ -277,25 +282,33 @@ export const Dial: React.FC<DialProps> = ({ x, y, isHeld, isFromKeyboard, menu, 
 
   // ------------------------------------------------------------------------------------------ View
 
+  const labelOf = (index: number) => {
+    const { x: labelX, y: labelY } = labelAt(shape, items.length, index);
+    return { x: Math.min(Math.max(shape.cx + labelX, LABEL_ROOM), window.innerWidth - LABEL_ROOM) - shape.cx, y: labelY };
+  };
   const shownItem = hover === null ? openItem : items[hover];
   const liveItem = live ? menu.items.find((item) => item.id === live.id) : null;
   const pill = spacing !== null ? spacing : live && liveItem ? `${liveItem.label} · ${live.value}` : shownItem ? [shownItem.label, shownItem.value].filter(Boolean).join(' · ') : menu.title;
   const pillHalf = Math.min(130, pill.length * 4.5 + 24);
+  // Below the finger there is only room when the dial opens upward or around it
+  const aboveHub = shape.cy - HUB_RADIUS - 48;
+  const pillY = !shape.facing?.startsWith('down') ? Math.max(MIN_PILL_TOP, shape.cy - shape.radius - 48) : aboveHub >= MIN_PILL_TOP ? aboveHub : shape.cy + shape.radius + 10;
   const pillX = Math.min(Math.max(shape.cx, pillHalf), window.innerWidth - pillHalf);
 
   return (
     <div ref={rootRef} className="dial-root" data-dial data-keys={showsFocus || undefined} onPointerDown={pressDown} onKeyDown={keyDown} onContextMenu={(e) => e.preventDefault()}>
-      <div className="dial-pill" role="status" style={{ left: pillX, top: shape.cy - DIAL_RADIUS - 48 }}>
+      <div className="dial-pill" role="status" style={{ left: pillX, top: pillY }}>
         {pill}
       </div>
-      <div className="dial" data-half={shape.half ?? undefined} data-live={live ? '' : undefined} data-spacing={spacing !== null || undefined} style={{ left: shape.cx - DIAL_RADIUS, top: shape.cy - DIAL_RADIUS }}>
+      <div className="dial" data-facing={shape.facing ?? undefined} data-live={live ? '' : undefined} data-spacing={spacing !== null || undefined} style={{ left: shape.cx - shape.radius, top: shape.cy - shape.radius, width: 2 * shape.radius, height: 2 * shape.radius }}>
         <div role="menu" aria-label={openItem ? `${menu.hub}, ${openItem.label}` : menu.hub}>
           {items.map((item, i) => (
             <Wedge
               key={`${openId}/${item.id}`}
               item={item}
               arc={arcs[i]}
-              labelRadius={shape.half && (i === 0 || i === items.length - 1) ? END_LABEL_RADIUS : LABEL_RADIUS}
+              radius={shape.radius}
+              label={labelOf(i)}
               isActive={hover === i || live?.id === item.id}
               onClick={click(() => choose(item))}
             />
@@ -310,13 +323,13 @@ export const Dial: React.FC<DialProps> = ({ x, y, isHeld, isFromKeyboard, menu, 
 interface WedgeProps {
   item: DialItem;
   arc: { start: number; end: number };
-  labelRadius: number;
+  radius: number;
+  label: { x: number; y: number }; // From the middle of the dial
   isActive: boolean;
   onClick: () => void;
 }
 
-const Wedge: React.FC<WedgeProps> = ({ item, arc, labelRadius, isActive, onClick }) => {
-  const label = pointAt((arc.start + arc.end) / 2, labelRadius);
+const Wedge: React.FC<WedgeProps> = ({ item, arc, radius, label, isActive, onClick }) => {
   const isChoice = item.checked !== undefined;
   return (
     <button
@@ -329,10 +342,10 @@ const Wedge: React.FC<WedgeProps> = ({ item, arc, labelRadius, isActive, onClick
       data-wedge={item.id}
       data-active={isActive || undefined}
       className="dial-wedge"
-      style={{ clipPath: `path("${wedgePath(arc)}")` }}
+      style={{ clipPath: `path("${wedgePath(arc, radius)}")` }}
       onClick={onClick}
     >
-      <span className="dial-label" style={{ left: DIAL_RADIUS + label.x, top: DIAL_RADIUS + label.y }}>
+      <span className="dial-label" style={{ left: radius + label.x, top: radius + label.y }}>
         {item.label}
       </span>
     </button>

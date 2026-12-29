@@ -11,6 +11,8 @@ export type TapStep = 'caret' | 'word' | 'sentence' | 'paragraph';
 
 interface TextTapsOptions {
   isHeld: () => boolean;
+  /** A place in a paragraph that belongs to the picture behind it. */
+  isPicture: (e: MouseEvent) => boolean;
   onStep: (step: TapStep) => void;
 }
 
@@ -27,6 +29,7 @@ interface Press {
 /** Tap to type, double tap for the word, triple tap for the sentence, and once more for the paragraph. */
 export function useTextTaps(ref: RefObject<HTMLElement | null>, options: TextTapsOptions): void {
   const isHeld = useEffectEvent(options.isHeld);
+  const isPicture = useEffectEvent(options.isPicture);
   const onStep = useEffectEvent(options.onStep);
 
   useEffect(() => {
@@ -34,6 +37,7 @@ export function useTextTaps(ref: RefObject<HTMLElement | null>, options: TextTap
     if (!page) return;
     // Measured on the way down: showing or hiding Markdown marks during the tap moves the text
     let press: Press | null = null;
+    let isBehind = false; // The press belongs to the picture behind the text
     let last = { el: null as HTMLElement | null, count: 0, at: 0, offset: 0, isOnSentence: false };
 
     const select = (el: HTMLElement, { start, end }: { start: number; end: number }, step: TapStep, tick: number) => {
@@ -73,7 +77,9 @@ export function useTextTaps(ref: RefObject<HTMLElement | null>, options: TextTap
     const down = (e: PointerEvent) => {
       const el = textAt(e.target);
       press = null;
-      if (!el || !e.isPrimary || e.button !== 0) return;
+      if (!e.isPrimary) return;
+      isBehind = el !== null && isPicture(e);
+      if (!el || e.button !== 0 || isBehind) return;
       const { clientX: x, clientY: y } = e;
       const offset = offsetAtPoint(el, x, y) ?? 0;
       const range = e.shiftKey ? null : selectionAt(el, x, y);
@@ -85,7 +91,8 @@ export function useTextTaps(ref: RefObject<HTMLElement | null>, options: TextTap
     // Selected text belongs to the dial and to dragging, not to the phone's own menu or the browser's
     // drag and drop. For touch this also stops the click, so the tap is counted on the way up.
     const keepSelection = (e: Event) => {
-      if (press?.isOnSelection && e.cancelable) e.preventDefault();
+      // No caret either, for a press on the picture behind the text
+      if ((press?.isOnSelection || (isBehind && e.type === 'mousedown')) && e.cancelable) e.preventDefault();
     };
     const isStill = (e: MouseEvent) => !press || Math.hypot(e.clientX - press.x, e.clientY - press.y) <= HOLD_SLOP;
     const up = (e: PointerEvent) => {
@@ -93,7 +100,7 @@ export function useTextTaps(ref: RefObject<HTMLElement | null>, options: TextTap
     };
     const click = (e: MouseEvent) => {
       const el = textAt(e.target);
-      if (!el || isHeld()) return;
+      if (!el || isHeld() || isBehind) return;
       const { clientX: x, clientY: y } = e;
       // A screen reader clicks without a press before it
       if (press?.el !== el) tap({ el, x, y, offset: offsetAtPoint(el, x, y) ?? 0, isTouch: false, isOnSelection: false, isOnSentence: false });

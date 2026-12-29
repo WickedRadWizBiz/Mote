@@ -4,7 +4,8 @@
  * and InDesign column layout threading.
  */
 
-import { StyleLine, hasPlace, isPageLine, isTextLine, parsePictureLine, parseStyleLine } from './directives';
+import { attrList } from './attrs';
+import { StyleLine, hasPlace, isPageLine, isTextLine, parseMaskLine, parsePictureLine, parseStyleLine } from './directives';
 import { getHeadingLevel } from './inlineMarkdown';
 import { plainText } from './richText';
 
@@ -31,6 +32,7 @@ export interface ClippedTextDirective {
   panX: number; // percentage pan
   panY: number;
   scale: number;
+  fills?: string[]; // Layers in the letters or on the card, bottom first
 }
 
 export interface ParsedDocument {
@@ -54,16 +56,11 @@ export interface ParsedDocument {
  * or ![alt text :: over, dim:20](url)
  */
 export function parseImageDirective(line: string): LayerAsset | null {
-  const match = line.match(/^!\[(.*?)\]\((.*?)\)/);
-  if (!match) return null;
+  const picture = parsePictureLine(line);
+  if (!picture) return null;
 
-  const rawConfig = match[1];
-  const url = match[2].trim();
-
-  // Parse config parts separated by "::"
-  const parts = rawConfig.split('::');
-  const alt = parts[0].trim();
-  const directives = parts[1] ? parts[1].split(',').map(s => s.trim().toLowerCase()) : [];
+  const { alt, url } = picture;
+  const directives = picture.attrs ? picture.attrs.split(',').map(s => s.trim().toLowerCase()) : [];
 
   let plane: ZPlane = 0;
   let bleed = false;
@@ -107,6 +104,12 @@ export function parseImageDirective(line: string): LayerAsset | null {
     scrim,
     depthSubjectCutout,
   };
+}
+
+/** What a /clip or /punch line shows. */
+export function readMask(line: string): ClippedTextDirective | null {
+  const mask = parseMaskLine(line);
+  return mask && { text: mask.words || 'SURFACE TENSION', mode: mask.mode, panX: 50, panY: 50, scale: 100, fills: attrList(mask.attrs, 'fill') };
 }
 
 const DEFAULT_TITLE = 'Untitled Mote';
@@ -176,16 +179,9 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
     }
 
     // Slash command: /clip {text} or /punch {text}
-    if (trimmed.startsWith('/clip') || trimmed.startsWith('/punch')) {
-      const isClip = trimmed.startsWith('/clip');
-      const text = trimmed.replace(isClip ? '/clip' : '/punch', '').trim();
-      clippedSections.push({
-        text: text || 'SURFACE TENSION',
-        mode: isClip ? 'clip' : 'punch',
-        panX: 50,
-        panY: 50,
-        scale: 100,
-      });
+    const mask = parseMaskLine(line);
+    if (mask && !mask.isPlaced) {
+      clippedSections.push(readMask(line)!);
       continue;
     }
 
@@ -241,12 +237,12 @@ export function splitProseSource(rawText: string, proseLineNumbers: number[]): P
   const lines = rawText.split('\n');
   const isProse = new Set(proseLineNumbers);
 
-  // Group prose lines into paragraphs, separated by empty lines. Heading and picture lines stand
+  // Group prose lines into paragraphs, separated by empty lines. Heading, picture and mask lines stand
   // alone, and a /text line ends the paragraph above it.
   const groups: number[][] = [];
   let group: number[] = [];
   for (const n of proseLineNumbers) {
-    const standsAlone = getHeadingLevel(lines[n]) > 0 || parsePictureLine(lines[n]) !== null;
+    const standsAlone = getHeadingLevel(lines[n]) > 0 || parsePictureLine(lines[n]) !== null || parseMaskLine(lines[n]) !== null;
     if (group.length > 0 && lines.slice(group[group.length - 1] + 1, n).some(isTextLine)) {
       groups.push(group);
       group = [];

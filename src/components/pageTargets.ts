@@ -3,7 +3,8 @@
 import { PictureChoice } from '../utils/pictureMenus';
 import { Scope, TextChoice } from '../utils/dialMenus';
 import { offsetAtPoint, readParagraphText, rewriteParagraph, textOffset, toVisibleOffset, visibleRange } from '../utils/editableText';
-import { Note } from '../utils/noteModel';
+import { ClippedTextDirective, readMask } from '../utils/markdownParser';
+import { Note, maskLine } from '../utils/noteModel';
 import { readPicture } from '../utils/pictures';
 import { plainText } from '../utils/richText';
 import { StyleSheet, resolveText } from '../utils/styles';
@@ -22,9 +23,27 @@ export interface TextTarget {
   end: number;
 }
 
-export type PageTarget = TextTarget | { kind: 'picture'; id: string } | { kind: 'page' };
+export type PageTarget = TextTarget | { kind: 'picture'; id: string } | { kind: 'mask'; ref: string } | { kind: 'page' };
 
 export const textAt = (target: EventTarget | null) => (target as HTMLElement | null)?.closest<HTMLElement>('.mote-text') ?? null;
+
+export const maskAt = (target: EventTarget | null) => (target as HTMLElement | null)?.closest<HTMLElement>('[data-mask]')?.dataset.mask ?? null;
+
+export const pictureAt = (target: EventTarget | null) => {
+  const el = (target as HTMLElement | null)?.closest<HTMLElement>('[data-picture], [data-select]');
+  return el?.dataset.picture ?? el?.dataset.select ?? null;
+};
+
+/** The picture under a point, also when text covers it. */
+export const pictureUnder = (x: number, y: number) =>
+  document.elementsFromPoint(x, y).map(pictureAt).find((id) => id !== null) ?? null;
+
+/** The picture behind a paragraph, at a point where the paragraph has no word. Words come first. */
+export function pictureBehind(target: EventTarget | null, x: number, y: number): string | null {
+  const el = textAt(target);
+  if (!el || selectionAt(el, x, y) || wordTarget(el, x, y)) return null;
+  return pictureUnder(x, y);
+}
 
 /** Marks chosen words without opening the keyboard or touching the page's text. */
 export function showChoice(range: Range | null): void {
@@ -99,6 +118,11 @@ export function textChoiceOf(note: Note, sheet: StyleSheet, { id, scope, start, 
   if (!block) return null;
   const look = resolveText(sheet, block.attrsLine);
   return { block, look, sheet, scope, start, end, dropCap: hasDropCap(note.blocks, block, look) };
+}
+
+export function maskOf(note: Note, ref: string): ClippedTextDirective | null {
+  const line = maskLine(note, ref);
+  return line === null ? null : readMask(line);
 }
 
 export function pictureChoiceOf(note: Note, content: HTMLElement | null, id: string): PictureChoice | null {

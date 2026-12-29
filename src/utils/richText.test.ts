@@ -93,3 +93,14 @@ test('rangeStyle reports what the whole range shares', () => {
   assert.deepEqual([style.bold, style.italic, style.attrs], [true, false, 'color:rust']);
   assert.equal(rangeStyle('a **b** c', 0, 5).bold, false);
 });
+
+test('new marks never run into marks beside them', () => {
+  assert.equal(patchRange('word*!*', 0, 4, { italic: true }), '*word!*');
+  for (const [text, end] of [['word*!*', 2], ['word**!**', 4], ['word_!_', 4], ['a*b*c', 1]] as const) {
+    for (const patch of [{ italic: true }, { bold: true }]) {
+      const next = patchRange(text, 0, end, patch);
+      assert.equal(plainText(next), plainText(text));
+      if (next !== text) assert.equal(rangeStyle(next, 0, end)[patch.italic ? 'italic' : 'bold'], true, next);
+    }
+  }
+});

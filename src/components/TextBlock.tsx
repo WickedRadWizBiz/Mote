@@ -19,7 +19,7 @@ interface TextBlockProps {
 }
 
 const DROP_CAP =
-  'first-letter:float-left first-letter:font-serif first-letter:text-[2.526em] first-letter:leading-none first-letter:pr-3 first-letter:pt-1 first-letter:font-normal first-letter:text-(--drop-cap-color)';
+  'mote-dropcap first-letter:float-left first-letter:font-serif first-letter:text-[2.526em] first-letter:leading-none first-letter:pr-3 first-letter:pt-1 first-letter:font-normal first-letter:text-(--drop-cap-color)';
 
 /** Space below a styled block. Lines that belong together stand closer. */
 const SPACE_BELOW: Record<StyleName, number> = { headline: 12, byline: 22, intro: 22, body: 24, quote: 30, caption: 24 };

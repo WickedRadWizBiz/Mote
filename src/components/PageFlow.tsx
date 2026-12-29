@@ -3,12 +3,15 @@
 import React from 'react';
 import { StyleName, parseTextLine } from '../utils/directives';
 import { getHeadingLevel } from '../utils/inlineMarkdown';
+import { readMask } from '../utils/markdownParser';
 import { Block } from '../utils/noteModel';
 import { pictureLayout } from '../utils/pageGrid';
 import { readPicture } from '../utils/pictures';
 import { RippleSource, calculateRippleImpact } from '../utils/rippleMath';
+import { SolarPalette } from '../utils/solarMath';
 import { ResolvedText, StyleSheet, resolveText } from '../utils/styles';
 import { Photos } from '../utils/usePhotos';
+import { MaskedText } from './CanvasLayers';
 import { PictureBlock } from './PictureBlock';
 import { TextBlock } from './TextBlock';
 
@@ -24,6 +27,8 @@ interface PageFlowProps {
   pageSide: number;
   selectedId: string | null;
   isInside: boolean;
+  palette: SolarPalette;
+  backdropSrc: string | null | undefined;
   onTextChange: (id: string, text: string) => void;
   onDone: (id: string) => void;
   onChoosePicture: (id: string) => void;
@@ -88,6 +93,9 @@ export const PageFlow: React.FC<PageFlowProps> = (props) => {
           onChoose={props.onChoosePicture}
         />
       );
+    }
+    if (block.kind === 'mask') {
+      return <MaskedText key={block.id} id={block.id} isBlock clip={readMask(block.text)!} palette={props.palette} backdropSrc={props.backdropSrc} />;
     }
     const look = resolveText(sheet, block.attrsLine);
     return (

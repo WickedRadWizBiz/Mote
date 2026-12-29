@@ -6,17 +6,24 @@ interface NoteState {
   note: Note;
   shown: Note; // The note with a change that is still being made, such as a drag
   history: History;
+  session: number; // Counts the notes that were opened
 }
+
+let sessions = 0;
 
 function openState(raw: string): NoteState {
   const note = parseNote(raw);
-  return { note, shown: note, history: startHistory(raw) };
+  return { note, shown: note, history: startHistory(raw), session: ++sessions };
 }
 
 export interface NoteEditor {
   raw: string;
   note: Note;
   shown: Note;
+  /** Another number for every note that is opened. */
+  session: number;
+  /** The note as it is now, for work that takes a while. */
+  latest: () => { note: Note; session: number };
   canUndo: boolean;
   /** Opens another note, with a fresh history. */
   open: (raw: string) => void;
@@ -54,14 +61,19 @@ export function useNote(initial: string): NoteEditor {
   }, [commit]);
 
   const save = useCallback((note: Note, options: { group?: string; merge?: boolean } = {}) => {
-    const history = record(latest.current.history, joinNote(note), { ...options, at: performance.now() });
-    return commit({ note, history });
+    const { note: before, history } = latest.current;
+    const raw = joinNote(note);
+    // Reading a note may put its lines in another order. That alone is no reason to rewrite the source.
+    if (raw === joinNote(before)) return commit({ note });
+    return commit({ note, history: record(history, raw, { ...options, at: performance.now() }) });
   }, [commit]);
 
   return {
     raw: state.history.present,
     note: state.note,
     shown: state.shown,
+    session: state.session,
+    latest: useCallback(() => latest.current, []),
     canUndo: state.history.past.length > 0,
     open: useCallback((raw) => void commit(openState(raw)), [commit]),
     apply: useCallback((ops, group) => save(ops.reduce(applyOp, latest.current.note), { group }), [save]),
@@ -73,7 +85,10 @@ export function useNote(initial: string): NoteEditor {
       const { note, history } = latest.current;
       save(settleNote(note, id), { merge: history.past.length > 0 });
     }, [save]),
-    replace: useCallback((raw, group) => void save(parseNote(raw, latest.current.note), { group }), [save]),
+    replace: useCallback((raw, group) => {
+      const { note, history } = latest.current;
+      commit({ note: parseNote(raw, note), history: record(history, raw, { group, at: performance.now() }) });
+    }, [commit]),
     undo: useCallback(() => step(undo), [step]),
     redo: useCallback(() => step(redo), [step]),
   };

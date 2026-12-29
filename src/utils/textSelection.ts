@@ -59,21 +59,23 @@ export function getSentenceAtOffset(text: string, offset: number): TextRange {
   if (text.length === 0) return { start: 0, end: 0, text: '' };
   const safeOffset = Math.max(0, Math.min(text.length - 1, offset));
 
-  let start = safeOffset;
-  let end = safeOffset;
+  // Several marks in a row, as in "..." or "?!", and the quotes after them end one sentence together
+  const endAt = (index: number) => index + (text.slice(index).match(/^[.!?]+["'”’)\]]*/)?.[0].length ?? 0);
+  const marksBefore = text.slice(0, safeOffset + 1).match(/[.!?]+["'”’)\]]*$/);
+
+  let start = marksBefore ? marksBefore.index! : safeOffset;
+  let end = start;
 
   // Move backward to sentence start
   while (start > 0) {
     const prevChar = text[start - 1];
     if (prevChar === '\n') break;
-    if (/[.!?]/.test(prevChar) && start <= safeOffset) {
-      // Check if after punctuation
-      break;
-    }
+    if (/[.!?]/.test(prevChar)) break;
     start--;
   }
 
-  // Trim leading whitespace for start
+  // Trim what is left of the sentence before, and leading whitespace
+  start += text.slice(start, safeOffset).match(/^["'”’)\]]+(?=\s)/)?.[0].length ?? 0;
   while (start < safeOffset && /\s/.test(text[start])) {
     start++;
   }
@@ -83,7 +85,7 @@ export function getSentenceAtOffset(text: string, offset: number): TextRange {
     const ch = text[end];
     if (ch === '\n') break;
     if (/[.!?]/.test(ch)) {
-      end++; // Include the punctuation
+      end = endAt(end);
       break;
     }
     end++;

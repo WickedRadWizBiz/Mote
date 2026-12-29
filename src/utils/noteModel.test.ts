@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { attrMap } from './attrs';
 import { SAMPLE_DOCUMENTS } from '../data/sampleDocuments';
 import { getDocumentTitle, parseMoteMarkdown } from './markdownParser';
-import { Note, NoteOp, applyOp, joinNote, pageAttrs, parseNote, settleNote } from './noteModel';
+import { Note, NoteOp, applyOp, freePlace, joinNote, pageAttrs, parseNote, settleNote } from './noteModel';
 
 const EXAMPLE = `# The quiet of stone
 /style body size:19, lines:1.65
@@ -177,4 +177,42 @@ test('emptying a block removes its /text line', () => {
   const id = ids(note)[1];
   const settled = settleNote(applyOp(note, { type: 'text', id, text: '' }), id);
   assert.deepEqual(settled.blocks.map((b) => [b.text, b.attrsLine]), [['One', ''], ['Three', '']]);
+});
+
+test('a new look on a paragraph that holds a blank line keeps its /text line', () => {
+  const note = parseNote('/text quote, color:rust\nStone.\n\nTail.');
+  const [id] = ids(note);
+  const typed = applyOp(note, { type: 'text', id, text: 'Stone.\n\nMore' });
+  const next = applyOp(typed, { type: 'blockAttrs', id, patch: { align: 'center' } });
+  assert.equal(joinNote(next), '/text quote, color:rust, align:center\nStone.\n\nMore\n\nTail.');
+});
+
+const WRAPPED = '![a :: col:4, span:3, wrap:box](u)';
+
+test('nothing new goes between a wrapped picture and its paragraph', () => {
+  const note = parseNote(`One.\n\n${WRAPPED}\n\nTwo.\n\n![b](v)\n\nThree.`);
+  const [, picture, two, , three] = ids(note);
+  assert.equal(freePlace(note, two), picture);
+  assert.equal(freePlace(note, three), three);
+  assert.equal(freePlace(note, null), null);
+});
+
+test('large words change, move past whole paragraphs, and go', () => {
+  const raw = `# T\n/clip SEA\n/punch LIGHT\n\nOne.\n\n${WRAPPED}\n\nTwo.`;
+  const note = parseNote(raw);
+  assert.equal(joinNote(applyOp(note, { type: 'mask', ref: 'top:1', words: 'DARK :: x' })), raw.replace('LIGHT', 'DARK x'));
+  assert.equal(joinNote(applyOp(note, { type: 'mask', ref: 'top:0', patch: { fill: ['rust'] } })), raw.replace('SEA', 'SEA :: fill:rust'));
+  assert.equal(joinNote(applyOp(note, { type: 'removeMask', ref: 'top:0' })), raw.replace('/clip SEA\n', ''));
+
+  let moved = applyOp(note, { type: 'moveMask', ref: 'top:0', by: 1 });
+  const step = (by: 1 | -1) => (moved = applyOp(moved, { type: 'moveMask', ref: moved.blocks.find((b) => b.kind === 'mask')!.id, by }));
+  const first = `# T\n/punch LIGHT\n\nOne.\n\n/clip SEA :: here\n\n${WRAPPED}\n\nTwo.`;
+  assert.equal(joinNote(moved), first);
+  assert.deepEqual(parseMoteMarkdown(first).clippedSections.map(({ text }) => text), ['LIGHT']);
+  assert.match(joinNote(step(1)), /Two\.\n\n\/clip SEA :: here$/);
+  assert.equal(joinNote(step(-1)).trimEnd(), first);
+  assert.match(joinNote(step(-1)), /\/clip SEA :: here\n\nOne\./);
+  assert.equal(joinNote(step(-1)), joinNote(moved));
+  assert.ok(!joinNote(applyOp(moved, { type: 'removeMask', ref: moved.blocks[0].id })).includes('SEA'));
+  assert.equal(parseMoteMarkdown('/clip A :: B').clippedSections[0].text, 'A :: B');
 });

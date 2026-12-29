@@ -40,6 +40,7 @@ export type DialCommand =
   | 'from-address'
   | 'describe'
   | 'add-picture'
+  | 'words'
   | `add-${ShapeName}`;
 
 export interface DialResult {

@@ -266,6 +266,12 @@ function patchPiece(text: string, start: number, end: number, patch: RangePatch)
   let touched: Segment[] = [];
   let source = '';
   let out = '';
+  /** A run in up to three parts, with the change in the middle one. */
+  const styled = (run: Segment, runAt: number): Segment[] => {
+    const cut = (n: number) => Math.max(0, Math.min(run.text.length, n - runAt));
+    const [from, to] = [cut(start), cut(end)];
+    return [{ ...run, text: run.text.slice(0, from) }, restyle({ ...run, text: run.text.slice(from, to) }, patch), { ...run, text: run.text.slice(to) }];
+  };
   const flush = () => {
     if (touched.length) out += serialize(touched) ?? source;
     [touched, source] = [[], ''];
@@ -278,11 +284,7 @@ function patchPiece(text: string, start: number, end: number, patch: RangePatch)
       out += raw;
     } else {
       for (const run of group) {
-        const cut = (n: number) => Math.max(0, Math.min(run.text.length, n - at));
-        const [from, to] = [cut(start), cut(end)];
-        touched.push({ ...run, text: run.text.slice(0, from) });
-        touched.push(restyle({ ...run, text: run.text.slice(from, to) }, patch));
-        touched.push({ ...run, text: run.text.slice(to) });
+        touched.push(...styled(run, at));
         at += run.text.length;
       }
       source += raw;
@@ -291,7 +293,14 @@ function patchPiece(text: string, start: number, end: number, patch: RangePatch)
     at += length;
   }
   flush();
-  return out;
+
+  // New marks can run into others right beside them. Then the whole piece is written again.
+  at = 0;
+  const wanted = groups.flat().flatMap((run) => {
+    at += run.text.length;
+    return styled(run, at - run.text.length);
+  });
+  return readsAs(out, wanted) ? out : (serialize(wanted) ?? text);
 }
 
 /** Styles the visible characters from start to end. Source outside the touched words stays as it is. */

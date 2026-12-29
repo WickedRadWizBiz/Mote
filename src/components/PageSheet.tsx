@@ -13,12 +13,13 @@ export type Sheet =
   | { kind: 'add' }
   | { kind: 'pages' }
   | { kind: 'describe'; id: string }
+  | { kind: 'words'; ref: string }
   | { kind: 'picture'; use: PictureUse; startsWithAddress?: boolean };
 
 interface PageSheetProps {
   sheet: Sheet;
   page: PageLook;
-  description: string;
+  description: string; // Of the picture, or the words of the mask
   raw: string;
   blocks: Block[];
   onSheet: (sheet: Sheet | null) => void;
@@ -28,6 +29,7 @@ interface PageSheetProps {
   onReplace: (raw: string) => void;
   onChangePage: (key: 'columns' | 'guides', value: string) => void;
   onDescribe: (id: string, alt: string) => void;
+  onWords: (ref: string, words: string) => void;
   onFile: (use: PictureUse, file: File) => void;
   onAddress: (use: PictureUse, url: string) => void;
 }
@@ -61,6 +63,12 @@ export const PageSheet: React.FC<PageSheetProps> = (props) => {
       return (
         <BottomSheet title="Describe the picture" onClose={close}>
           <SheetField label="Description" action="Save" initial={props.description} canBeEmpty onDone={(alt) => props.onDescribe(sheet.id, alt)} />
+        </BottomSheet>
+      );
+    case 'words':
+      return (
+        <BottomSheet title="Change the words" onClose={close}>
+          <SheetField label="Words" action="Save" initial={props.description} onDone={(words) => props.onWords(sheet.ref, words)} />
         </BottomSheet>
       );
     case 'picture':

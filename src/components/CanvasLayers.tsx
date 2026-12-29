@@ -3,9 +3,12 @@
  */
 
 import React, { useRef, useState } from 'react';
+import { boxFill, letterFill, parseFill } from '../utils/fills';
 import { ClippedTextDirective, ParsedDocument } from '../utils/markdownParser';
+import { MASK_NAMES } from '../utils/pictureMenus';
 import { SolarPalette } from '../utils/solarMath';
 import { Photos } from '../utils/usePhotos';
+import { HOLD_MS, HOLD_SLOP } from './useHold';
 
 interface LayerProps {
   parsedDoc: ParsedDocument;
@@ -96,23 +99,35 @@ export const DepthSplitLayer: React.FC<LayerProps & { tracking: number }> = ({ p
 };
 
 interface MaskedTextProps {
+  id: string; // Which /clip or /punch line it is, see maskLine
+  isBlock?: boolean; // Stands between the paragraphs
   clip: ClippedTextDirective;
   backdropSrc: string | null | undefined;
   palette: SolarPalette;
 }
 
+const PAGE_PHOTO = 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1600&q=80';
+
 /** /clip shows a photo inside the letters, /punch cuts them out of a card. Dragging pans the photo. */
-export const MaskedText: React.FC<MaskedTextProps> = ({ clip, backdropSrc, palette }) => {
+export const MaskedText: React.FC<MaskedTextProps> = ({ id, isBlock, clip, backdropSrc, palette }) => {
   const [pan, setPan] = useState({ x: 50, y: 50 });
-  const start = useRef<{ clientX: number; clientY: number; panX: number; panY: number } | null>(null);
+  const start = useRef<{ clientX: number; clientY: number; panX: number; panY: number; at: number; isPanning: boolean } | null>(null);
+  const fills = clip.fills ?? [];
+  const canPan = clip.mode === 'clip' && (fills.length === 0 || parseFill(fills[0]).kind === 'photo');
 
   const handlePanStart = (e: React.PointerEvent) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    start.current = { clientX: e.clientX, clientY: e.clientY, panX: pan.x, panY: pan.y };
+    if (!e.isPrimary || e.button !== 0 || !canPan) return;
+    start.current = { clientX: e.clientX, clientY: e.clientY, panX: pan.x, panY: pan.y, at: e.timeStamp, isPanning: false };
   };
   const handlePanMove = (e: React.PointerEvent) => {
     if (!start.current) return;
-    const { clientX, clientY, panX, panY } = start.current;
+    const { clientX, clientY, panX, panY, at, isPanning } = start.current;
+    if (!isPanning) {
+      if (Math.hypot(e.clientX - clientX, e.clientY - clientY) <= HOLD_SLOP) return;
+      if (e.timeStamp - at >= HOLD_MS) return handlePanEnd(); // The press became a hold
+      e.currentTarget.setPointerCapture(e.pointerId);
+      start.current.isPanning = true;
+    }
     const clamp = (value: number) => Math.max(0, Math.min(100, value));
     setPan({ x: clamp(panX + ((e.clientX - clientX) / 250) * 100), y: clamp(panY + ((e.clientY - clientY) / 250) * 100) });
   };
@@ -122,30 +137,32 @@ export const MaskedText: React.FC<MaskedTextProps> = ({ clip, backdropSrc, palet
 
   return (
     <div
-      data-no-hold
-      className="my-8 text-center relative group"
+      data-mask={id}
+      data-block={isBlock ? id : undefined}
+      role="button"
+      aria-haspopup="menu"
+      aria-label={`${MASK_NAMES[clip.mode]}: ${clip.text}`}
+      tabIndex={0}
+      className="mote-mask my-8 text-center relative group outline-none"
       onPointerDown={handlePanStart}
       onPointerMove={handlePanMove}
       onPointerUp={handlePanEnd}
       onPointerCancel={handlePanEnd}
     >
       <div className="text-[10px] font-mono tracking-widest uppercase opacity-40 mb-1 select-none">
-        {clip.mode === 'clip' ? 'Live /clip (drag to pan texture inside glyphs)' : 'Live /punch (stencil knockout window)'}
+        {clip.mode === 'clip' ? canPan ? 'Live /clip (drag to pan texture inside glyphs)' : 'Live /clip' : 'Live /punch (stencil knockout window)'}
       </div>
 
       {clip.mode === 'clip' ? (
         <div
           className="text-5xl sm:text-7xl font-serif font-black tracking-widest uppercase inline-block cursor-grab active:cursor-grabbing transition-transform duration-75 select-text"
           style={{
-            backgroundImage: `url(${
-              backdropSrc ||
-              'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1600&q=80'
-            })`,
-            backgroundPosition: `${pan.x}% ${pan.y}%`,
-            backgroundSize: '200%',
+            ...(fills.length > 0 ? letterFill(fills) : { backgroundImage: `url(${backdropSrc || PAGE_PHOTO})` }),
+            ...(canPan ? { backgroundPosition: `${pan.x}% ${pan.y}%` } : {}),
+            ...(canPan && fills.length < 2 ? { backgroundSize: '200%' } : {}),
             backgroundClip: 'text',
             WebkitBackgroundClip: 'text',
-            color: 'transparent',
+            color: palette.inkColor, // Below a texture. The letters themselves are see-through
             WebkitTextFillColor: 'transparent',
             textShadow: '0 2px 16px rgba(0,0,0,0.06)',
           }}
@@ -159,8 +176,11 @@ export const MaskedText: React.FC<MaskedTextProps> = ({ clip, backdropSrc, palet
             background: palette.mode === 'night' ? '#181E29' : '#EDE2D4',
           }}
         >
+          {fills.map((value, i) => (
+            <span key={i} className="fill-layer" style={boxFill(value)} />
+          ))}
           <div
-            className="text-4xl sm:text-6xl font-serif font-extrabold tracking-widest uppercase"
+            className="relative text-4xl sm:text-6xl font-serif font-extrabold tracking-widest uppercase"
             style={{
               color: palette.canvasBg,
               mixBlendMode: 'difference',

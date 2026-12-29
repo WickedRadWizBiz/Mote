@@ -59,12 +59,32 @@ body, [contenteditable="true"], textarea, p {
 .md-heading[aria-level="3"] { font-size: var(--heading-size, 1.3em); }
 .md-heading[aria-level="4"] { font-size: var(--heading-size, 1.15em); }
 
+/* ------------------------------------------------------------------------------- Top bar */
+
+.top-button { padding: 4px 8px; }
+.top-theme { padding: 2px 6px; }
+
+/* On a phone every target is 44px tall. */
+@media (max-width: 639px) {
+  :is(.top-button, .top-theme, .top-menu button) { min-height: 44px; }
+  .top-theme { padding-inline: 8px; }
+
+  /* Taller to touch than to look at */
+  .top-button,
+  .top-theme {
+    border-block: 8px solid transparent;
+    border-radius: 12px;
+    background-clip: padding-box;
+  }
+}
+
 /* ------------------------------------------------------------------ Page text and pictures */
 
 /* On touch screens a paragraph can't be selected until it is tapped, so a hold opens the dial and
    not the phone's own menu. */
 @media (any-pointer: coarse) {
-  .mote-text:not([contenteditable]) {
+  .mote-text:not([contenteditable]),
+  .mote-mask {
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
@@ -84,6 +104,19 @@ body, [contenteditable="true"], textarea, p {
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+/* A drop cap stands apart from the words, so their fill does not reach it. It keeps its own color. */
+.mote-dropcap:is(.mote-fill, :has(.mote-fill))::first-letter {
+  background-image: linear-gradient(currentColor, currentColor);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.mote-mask:focus-visible,
+.mote-page:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
 }
 
 [data-theme] {
@@ -160,6 +193,11 @@ body, [contenteditable="true"], textarea, p {
   position: relative;
   pointer-events: auto;
 }
+
+/* Text over a picture keeps its taps, and the picture gets the ones that hit no word. Its box lies over
+   the text even when the picture is behind it. */
+.picture-box[data-layer="under"] { pointer-events: none; }
+.picture-box[data-layer="under"] :is(.picture-frame, .picture-select[data-inside]) { pointer-events: auto; }
 
 .picture-frame {
   position: relative;
@@ -239,6 +277,8 @@ body, [contenteditable="true"], textarea, p {
   -webkit-touch-callout: none;
 }
 
+.picture-select .picture-handle { pointer-events: auto; }
+
 .picture-select[data-inside] {
   outline-style: dashed;
   cursor: grab;
@@ -283,8 +323,6 @@ body, [contenteditable="true"], textarea, p {
 
 .dial {
   position: absolute;
-  width: 280px;
-  height: 280px;
   filter: drop-shadow(0 6px 18px rgba(50, 30, 10, 0.2)) drop-shadow(0 1px 2px rgba(50, 30, 10, 0.12));
   animation: dial-in 140ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
@@ -342,9 +380,15 @@ body, [contenteditable="true"], textarea, p {
   text-align: center;
 }
 
-.dial[data-half] .dial-label {
+.dial[data-facing] .dial-label {
   width: 72px;
   font-size: 14px;
+}
+
+/* Six words side by side */
+.dial:is([data-facing^="up"], [data-facing^="down"]) .dial-label {
+  width: 60px;
+  font-size: 13px;
 }
 
 /* Sliding to the side changes the spacing, so only the value stays */

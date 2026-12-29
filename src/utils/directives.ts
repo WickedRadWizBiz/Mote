@@ -72,7 +72,8 @@ export function patchTextLine(line: string, patch: AttrPatch, style?: StyleName)
   return line ? line.replace(/^(\s*\/text[ \t]+).*?(\s*)$/s, (_, before, after) => before + raw + after) : `/text ${raw}\n`;
 }
 
-const PICTURE_LINE = /^(\s*!\[)(.*?)(\]\()(.*)(\)\s*)$/;
+// Nothing but the picture, up to the bracket that closes its address. Brackets inside come in pairs.
+const PICTURE_LINE = /^(\s*!\[)((?:(?!\]\().)*)(\]\()((?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))*)(\)\s*)$/;
 
 export interface PictureLine {
   alt: string;
@@ -102,6 +103,33 @@ export function patchPictureLine(line: string, patch: AttrPatch, next: { alt?: s
   if (attrs) text = rest.length ? `${label}::${attrs}` : `${label.trimEnd()} :: ${attrs}`;
   else if (rest.length) text = label.trimEnd();
   return open + text + middle + (cleanUrl ?? url) + close;
+}
+
+const MASK_KEYS: ReadonlySet<string> = new Set(['here', 'fill']);
+
+/** Large words that show a photo (/clip) or are cut out of a card (/punch). */
+export interface MaskLine {
+  mode: 'clip' | 'punch';
+  words: string;
+  attrs: string;
+  isPlaced: boolean; // Stands where it is written instead of at the top of the page
+}
+
+export function parseMaskLine(line: string): MaskLine | null {
+  const [, mode, rest] = line.match(/^\s*\/(clip|punch)(.*?)\s*$/) ?? [];
+  if (!mode) return null;
+  const [, words, attrs] = rest.match(/^(.*?)\s*::(.*)$/) ?? [];
+  const hasAttrs = attrs !== undefined && isAttrList(attrs, MASK_KEYS);
+  return { mode: mode as MaskLine['mode'], words: (hasAttrs ? words : rest).trim(), attrs: hasAttrs ? attrs.trim() : '', isPlaced: hasAttrs && attrMap(attrs).has('here') };
+}
+
+/** Changes a mask line. What is not named stays as written. */
+export function patchMaskLine(line: string, patch: AttrPatch, words?: string): string {
+  const mask = parseMaskLine(line);
+  if (!mask) return line;
+  const attrs = patchAttrs(mask.attrs, patch);
+  const next = words?.replace(/::/g, ' ').replace(/\s+/g, ' ').trim() ?? mask.words;
+  return `/${mask.mode} ${next}${attrs ? ` :: ${attrs}` : ''}`;
 }
 
 /** Behind or in front pictures without a place keep filling the whole page, as in older notes. */

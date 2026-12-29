@@ -39,3 +39,11 @@ test('stored pictures are found by id', () => {
   assert.equal(photoId('https://a.b/photo:1'), null);
   assert.deepEqual(photoIdsIn('![a](photo:one)\n[x :: fill:photo:two] /text body, fill:photo:three'), ['one', 'two', 'three']);
 });
+
+test('only a line that is nothing but a picture is a picture', () => {
+  for (const line of ['![Quarry](https://example.com/a.jpg) taken in June (2024)', '![a](u) and ![b](v)', '![a :: under](u) words', 'See ![a](u)', '![a](u']) {
+    assert.equal(readPicture(line), null, line);
+  }
+  assert.equal(readPicture('![Map](https://example.com/a_(b)_(c(d)).jpg)')?.url, 'https://example.com/a_(b)_(c(d)).jpg');
+  assert.equal(readPicture('  ![Map :: under](u) ')?.layer, 'under');
+});

@@ -77,7 +77,10 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = (props) => {
       ref={props.scrollerRef}
       onPointerDown={props.onPointerDown}
       onKeyDown={props.onKeyDown}
-      className="relative w-full h-full min-h-screen overflow-x-hidden overflow-y-auto overscroll-y-contain transition-colors duration-500 select-text"
+      tabIndex={0}
+      role="region"
+      aria-label="Page"
+      className="mote-page outline-none relative w-full h-full min-h-screen overflow-x-hidden overflow-y-auto overscroll-y-contain transition-colors duration-500 select-text"
       style={{ background: palette.canvasBgGradient, color: palette.inkColor }}
     >
       <div ref={props.contentRef} className="relative min-h-full">
@@ -113,7 +116,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = (props) => {
           </div>
 
           {parsedDoc.clippedSections.map((clip, i) => (
-            <MaskedText key={i} clip={clip} palette={palette} backdropSrc={photos.src(parsedDoc.backdropAssets[0]?.url ?? '')} />
+            <MaskedText key={i} id={`top:${i}`} clip={clip} palette={palette} backdropSrc={photos.src(parsedDoc.backdropAssets[0]?.url ?? '')} />
           ))}
 
           {isRawEdit ? (
@@ -141,6 +144,8 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = (props) => {
               isInside={props.isInside}
               onTextChange={props.onTextChange}
               onDone={props.onDone}
+              palette={palette}
+              backdropSrc={photos.src(parsedDoc.backdropAssets[0]?.url ?? '')}
               onChoosePicture={props.onChoosePicture}
             />
           )}

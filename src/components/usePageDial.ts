@@ -1,11 +1,11 @@
 import { RefObject, useState } from 'react';
 import { DialCommand, DialMenu, DialResult, Scope, dragSpacing, liveText, pickText, spacingFor, textMenu } from '../utils/dialMenus';
 import { NoteOp } from '../utils/noteModel';
-import { PageLook, pageMenu, pickPage, pickPicture, pictureMenu } from '../utils/pictureMenus';
+import { PageLook, maskMenu, pageMenu, pickMask, pickPage, pickPicture, pictureMenu } from '../utils/pictureMenus';
 import { plainText } from '../utils/richText';
 import { StyleSheet } from '../utils/styles';
 import { NoteEditor } from '../utils/useNote';
-import { PageTarget, TextTarget, pictureChoiceOf, textChoiceOf } from './pageTargets';
+import { PageTarget, TextTarget, maskOf, pictureChoiceOf, textChoiceOf } from './pageTargets';
 
 interface Opened {
   x: number;
@@ -51,6 +51,10 @@ export function usePageDial({ editor, sheet, savedSheet, page, content, onComman
       const choice = textChoiceOf(editor.shown, sheet, target);
       return choice && textMenu(choice);
     }
+    if (target?.kind === 'mask') {
+      const mask = maskOf(editor.shown, target.ref);
+      return mask && maskMenu(mask);
+    }
     const choice = target && pictureChoiceOf(editor.shown, content.current, target.id);
     return choice && pictureMenu(choice);
   };
@@ -58,6 +62,7 @@ export function usePageDial({ editor, sheet, savedSheet, page, content, onComman
 
   const resultOf = (item: string, option: string): DialResult => {
     if (target?.kind === 'page') return pickPage(item, option);
+    if (target?.kind === 'mask') return pickMask(target.ref, item, option);
     if (target?.kind === 'picture') {
       const choice = pictureChoiceOf(editor.note, content.current, target.id);
       return choice ? pickPicture(choice, item, option) : {};

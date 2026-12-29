@@ -1,6 +1,7 @@
 /**
  * Unified Top Bar for Mote
- * Gracefully responsive across desktop (1440px) and mobile (390px).
+ * On a phone it holds Stillness, Drift, the theme and Menu, each at least 44px tall. The sun and the
+ * sound are in Menu there.
  * Eliminates header overlapping and organizes meditation modes, solar chronometry,
  * document management, and publishing export into a clean editorial bar.
  */
@@ -72,7 +73,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header
-      className="fixed top-0 inset-x-0 z-40 h-11 px-3 sm:px-6 flex items-center justify-between border-b backdrop-blur-md select-none text-xs font-mono transition-colors duration-500"
+      className="fixed top-0 inset-x-0 z-40 h-12 sm:h-11 px-2 sm:px-6 flex items-center justify-between border-b backdrop-blur-md select-none text-xs font-mono transition-colors duration-500"
       style={{
         background: palette.mode === 'night' ? 'rgba(12, 15, 20, 0.85)' : 'rgba(250, 243, 235, 0.88)',
         borderColor: palette.mode === 'night' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(30, 27, 24, 0.08)',
@@ -85,7 +86,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           onClick={() => onChangeMeditationMode(meditationMode === 'stillness' ? 'off' : 'stillness')}
           aria-label={meditationMode === 'stillness' ? 'Exit Stillness Mode' : 'Enter Stillness Mode (Stress Relief & Somatic Scan)'}
-          className={`px-2 py-1 rounded transition-colors uppercase cursor-pointer text-[10px] sm:text-[11px] ${
+          className={`top-button rounded transition-colors uppercase cursor-pointer text-[10px] sm:text-[11px] ${
             meditationMode === 'stillness'
               ? 'bg-amber-600/30 text-amber-800 dark:text-amber-200 font-semibold'
               : 'bg-black/5 dark:bg-white/5 opacity-70 hover:opacity-100'
@@ -98,7 +99,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           onClick={() => onChangeMeditationMode(meditationMode === 'drift' ? 'off' : 'drift')}
           aria-label={meditationMode === 'drift' ? 'Exit Drift Mode' : 'Enter Drift Mode (Brainstorming & Floating Buoys)'}
-          className={`px-2 py-1 rounded transition-colors uppercase cursor-pointer text-[10px] sm:text-[11px] ${
+          className={`top-button rounded transition-colors uppercase cursor-pointer text-[10px] sm:text-[11px] ${
             meditationMode === 'drift'
               ? 'bg-sky-600/30 text-sky-800 dark:text-sky-200 font-semibold'
               : 'bg-black/5 dark:bg-white/5 opacity-70 hover:opacity-100'
@@ -124,7 +125,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           onClick={() => setShowSolarSlider(!showSolarSlider)}
           aria-label={`Current solar elevation: ${Math.round(solarAngle)} degrees. Phase: ${solarPhase}.`}
-          className="px-2 py-1 rounded bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 transition-colors flex items-center space-x-1 cursor-pointer text-[10px] sm:text-[11px]"
+          className="hidden sm:flex px-2 py-1 rounded bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 transition-colors items-center space-x-1 cursor-pointer text-[10px] sm:text-[11px]"
         >
           <span
             className="w-1.5 h-1.5 rounded-full inline-block"
@@ -144,12 +145,12 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
 
         {/* Theme mode: Day | Night | Solar */}
-        <div className="flex rounded bg-black/5 dark:bg-white/5 p-0.5 border border-black/5 dark:border-white/5 text-[10px]">
+        <div className="flex rounded sm:bg-black/5 sm:dark:bg-white/5 sm:p-0.5 sm:border border-black/5 dark:border-white/5 text-[10px]">
           <button
             type="button"
             onClick={() => onChangeAtmosphericMode('daylight')}
             aria-label="Set Daylight theme"
-            className={`px-1.5 py-0.5 rounded uppercase transition-colors cursor-pointer ${
+            className={`top-theme rounded uppercase transition-colors cursor-pointer ${
               atmosphericMode === 'daylight' ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-950 dark:text-amber-100 font-semibold' : 'opacity-60 hover:opacity-100'
             }`}
           >
@@ -159,7 +160,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={() => onChangeAtmosphericMode('night')}
             aria-label="Set Night theme"
-            className={`px-1.5 py-0.5 rounded uppercase transition-colors cursor-pointer ${
+            className={`top-theme rounded uppercase transition-colors cursor-pointer ${
               atmosphericMode === 'night' ? 'bg-slate-800 text-slate-100 font-semibold' : 'opacity-60 hover:opacity-100'
             }`}
           >
@@ -169,7 +170,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={() => onChangeAtmosphericMode('dynamic')}
             aria-label="Set Dynamic Solar theme"
-            className={`px-1.5 py-0.5 rounded uppercase transition-colors cursor-pointer ${
+            className={`top-theme rounded uppercase transition-colors cursor-pointer ${
               atmosphericMode === 'dynamic' ? 'bg-amber-500/30 font-semibold' : 'opacity-60 hover:opacity-100'
             }`}
           >
@@ -199,14 +200,14 @@ export const TopBar: React.FC<TopBarProps> = ({
             }}
             aria-label="Open document manager and export menu"
             aria-expanded={isMenuOpen}
-            className="px-2 py-1 rounded bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 uppercase cursor-pointer text-[10px] sm:text-[11px]"
+            className="top-button rounded bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 uppercase cursor-pointer text-[10px] sm:text-[11px]"
           >
             Menu
           </button>
 
           {isMenuOpen && (
             <div
-              className="absolute right-0 mt-2 w-60 rounded-xl shadow-2xl border p-2 z-50 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl"
+              className="top-menu absolute right-0 mt-1 sm:mt-2 w-60 max-h-[calc(100dvh-64px)] overflow-y-auto rounded-xl shadow-2xl border p-2 z-50 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl"
               style={{
                 background: palette.mode === 'night' ? 'rgba(17, 21, 28, 0.96)' : 'rgba(250, 243, 235, 0.97)',
                 borderColor: palette.mode === 'night' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(30, 27, 24, 0.1)',
@@ -289,6 +290,28 @@ export const TopBar: React.FC<TopBarProps> = ({
                 + New Document
               </button>
 
+              {/* On wider screens these two are in the bar */}
+              <div className="sm:hidden border-t my-1 border-black/10 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSolarSlider(true);
+                    setIsMenuOpen(false);
+                  }}
+                  className="w-full text-left px-2 py-1 rounded text-xs hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                >
+                  Sun position · {Math.round(solarAngle)}°
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  aria-label={isMuted ? 'Unmute procedural audio' : 'Mute procedural audio'}
+                  className="w-full text-left px-2 py-1 rounded text-xs hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                >
+                  Sound: {isMuted ? 'off' : 'on'}
+                </button>
+              </div>
+
               <div className="border-t my-1 border-black/10 dark:border-white/10" />
 
               <div className="text-[10px] uppercase tracking-wider opacity-50 px-2 py-1 font-semibold">
@@ -344,7 +367,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Expandable Solar Elevation Angle Slider */}
       {showSolarSlider && (
         <div
-          className="fixed top-12 right-4 z-50 p-3 rounded-xl shadow-xl border w-60 backdrop-blur-xl animate-fade-in"
+          className="fixed top-13 sm:top-12 right-4 z-50 p-3 rounded-xl shadow-xl border w-60 backdrop-blur-xl animate-fade-in"
           style={{
             background: palette.mode === 'night' ? 'rgba(17, 21, 28, 0.95)' : 'rgba(250, 243, 235, 0.96)',
             borderColor: palette.mode === 'night' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(30, 27, 24, 0.1)',
@@ -354,6 +377,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           <div className="flex justify-between items-center text-[10px] uppercase tracking-wider mb-2 opacity-60">
             <span>Solar Chronometry</span>
             <span>{Math.round(solarAngle)}° ({solarPhase})</span>
+            <button type="button" onClick={() => setShowSolarSlider(false)} className="sm:hidden min-h-11 px-2 -my-2 -mr-2 uppercase cursor-pointer">
+              Close
+            </button>
           </div>
           <input
             type="range"
@@ -362,7 +388,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             value={solarAngle}
             onChange={(e) => onChangeSolarAngle(parseFloat(e.target.value))}
             aria-label="Solar elevation angle slider"
-            className="w-full accent-amber-500 cursor-pointer"
+            className="w-full h-11 sm:h-auto accent-amber-500 cursor-pointer"
           />
           <div className="flex justify-between text-[9px] opacity-40 mt-1">
             <span>Midnight (-60°)</span>

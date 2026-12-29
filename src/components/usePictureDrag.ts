@@ -1,10 +1,11 @@
 import { RefObject, useEffect, useEffectEvent, useRef } from 'react';
 import { AttrPatch } from '../utils/attrs';
 import { vibrate } from '../utils/haptics';
-import { Note, NoteOp } from '../utils/noteModel';
+import { Note, NoteOp, applyOp } from '../utils/noteModel';
 import { Anchor, COLUMNS, GAP, Grid, Place, ROW, Rect, anchorFor, placeFor, rectFor } from '../utils/pageGrid';
 import { placePatch, zoomText } from '../utils/pictureMenus';
 import { Picture, readPicture } from '../utils/pictures';
+import { pictureAt, pictureBehind } from './pageTargets';
 import { CLICK_MS, HOLD_SLOP } from './useHold';
 
 const EDGE = 84; // Dragging this close to the top or bottom scrolls the page
@@ -24,6 +25,7 @@ interface Drag {
   pointerId: number;
   second: { id: number; startX: number; startY: number; x: number; y: number } | null; // For pinching
   frame: DOMRect;
+  before: AttrPatch; // What was changed before a finger was added or lifted
   /** Set once the finger has moved far enough. */
   started: { rect: Rect; anchors: Anchor[]; anchor: Anchor; anchorId: string | null; scroll: number } | null;
   ops: NoteOp[] | null;
@@ -40,6 +42,7 @@ export interface GridGuide {
 
 interface PictureDragOptions {
   note: Note;
+  selectedId: string | null;
   insideId: string | null; // The picture that is being moved inside its frame
   isHeld: () => boolean;
   onPreview: (ops: NoteOp[] | null) => void;
@@ -128,25 +131,39 @@ function spread({ second, frame, startX, startY, x, y }: Drag): number {
 
 /**
  * Drags the selected picture and its corner handles with one finger or a mouse. The change is shown
- * while the finger moves and saved once when it lifts. Returns whether the last press was a drag.
+ * while the finger moves and saved once when it lifts. Tells whether
+ * the last press was a drag, and whether a press is on the picture now.
  */
 export function usePictureDrag(
   scroller: RefObject<HTMLElement | null>,
   content: RefObject<HTMLElement | null>,
   options: PictureDragOptions
-): () => boolean {
+): { wasDragged: () => boolean; isPressed: () => boolean } {
   const wasDragged = useRef(false);
+  const isPressed = useRef(false);
 
   const begin = useEffectEvent((e: PointerEvent): Drag | null => {
     const target = e.target as HTMLElement;
-    const id = target.closest<HTMLElement>('[data-select]')?.dataset.select;
+    // Behind text, the selected picture is reached between the words
+    const behind = () => pictureAt(target) ?? pictureBehind(target, e.clientX, e.clientY);
+    const id = target.closest<HTMLElement>('[data-select]')?.dataset.select ?? (options.selectedId && behind() === options.selectedId ? options.selectedId : undefined);
     const block = options.note.blocks.find((b) => b.id === id);
     const picture = block && readPicture(block.text);
     const frame = content.current?.querySelector(`[data-picture="${id}"]`)?.getBoundingClientRect();
     if (!id || !picture || !frame) return null;
     const handle = target.closest<HTMLElement>('[data-handle]')?.dataset.handle as DragMode | undefined;
     const mode = options.insideId === id ? (handle ? 'zoom' : 'crop') : (handle ?? 'move');
-    return { id, mode, picture, frame, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, pointerId: e.pointerId, second: null, started: null, ops: null, key: '' };
+    return { id, mode, picture, frame, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, pointerId: e.pointerId, second: null, before: {}, started: null, ops: null, key: '' };
+  });
+
+  /** Goes on from what is shown, after a finger was added or lifted. */
+  const goOn = useEffectEvent((drag: Drag) => {
+    const op = drag.ops?.[0];
+    if (op?.type === 'blockAttrs') drag.before = op.patch;
+    const block = applyOp(options.note, { type: 'blockAttrs', id: drag.id, patch: drag.before }).blocks.find((b) => b.id === drag.id);
+    drag.picture = readPicture(block!.text)!;
+    [drag.startX, drag.startY] = [drag.x, drag.y];
+    if (drag.started) drag.started.scroll = scroller.current!.scrollTop;
   });
 
   const start = useEffectEvent((drag: Drag) => {
@@ -164,18 +181,18 @@ export function usePictureDrag(
 
   const opsFor = (drag: Drag): { ops: NoteOp[]; anchor: Anchor } => {
     const { rect, anchors, anchor, anchorId, scroll } = drag.started!;
-    const { id, mode, picture } = drag;
+    const { id, mode, picture, before } = drag;
     const [dx, dy] = [drag.x - drag.startX, drag.y - drag.startY + scroller.current!.scrollTop - scroll];
     const patch = (attrs: AttrPatch): NoteOp => ({ type: 'blockAttrs', id, patch: attrs });
 
     if (isInside(mode)) {
       const image = content.current!.querySelector<HTMLImageElement>(`[data-picture="${id}"] img`);
       const { second, frame } = drag;
-      if (mode === 'crop' && !second) return { ops: [patch(cropPatch(picture, frame, image, dx, dy))], anchor };
+      if (mode === 'crop' && !second) return { ops: [patch({ ...before, ...cropPatch(picture, frame, image, dx, dy) })], anchor };
       const zoom = zoomText(picture.zoom * spread(drag));
       const moved = second && [(dx + second.x - second.startX) / 2, (dy + second.y - second.startY) / 2];
       const crop = moved ? cropPatch({ ...picture, zoom: Number(zoom ?? 1) }, frame, image, moved[0], moved[1]) : {};
-      return { ops: [patch({ zoom, ...crop })], anchor };
+      return { ops: [patch({ ...before, zoom, ...crop })], anchor };
     }
     if (mode !== 'move') {
       const local = { ...rect, x: rect.x - anchor.left, y: picture.down * ROW };
@@ -238,17 +255,19 @@ export function usePictureDrag(
       frame = requestAnimationFrame(scrollNearEdge);
     };
     const down = (e: PointerEvent) => {
-      if (!e.isPrimary && drag && isInside(drag.mode) && !drag.second && !isHeld()) {
+      const isExtra = drag !== null && (!e.isPrimary || drag.started !== null);
+      if (isExtra && drag && isInside(drag.mode) && !drag.second && !isHeld()) {
         const [x, y] = [e.clientX, e.clientY];
+        goOn(drag);
         drag.second = { id: e.pointerId, startX: x, startY: y, x, y };
-        [drag.startX, drag.startY] = [drag.x, drag.y];
         page.setPointerCapture(e.pointerId);
         if (!drag.started) begins(drag);
       }
-      if (!e.isPrimary || e.button !== 0) return;
+      if (isExtra || !e.isPrimary || e.button !== 0) return;
       clearTimeout(forget);
       wasDragged.current = false;
       drag = begin(e);
+      isPressed.current = drag !== null;
     };
     const move = (e: PointerEvent) => {
       const finger = e.pointerId === drag?.pointerId ? drag : e.pointerId === drag?.second?.id ? drag.second : null;
@@ -260,25 +279,43 @@ export function usePictureDrag(
       }
       update(drag);
     };
+    // The page may not scroll under the picture
+    const keepStill = (e: TouchEvent) => {
+      if (drag && e.cancelable) e.preventDefault();
+    };
     const up = (e: PointerEvent) => {
+      if (!drag) return;
+      const { second } = drag;
+      if (second && (e.pointerId === second.id || e.pointerId === drag.pointerId)) {
+        // One of two fingers: the other one goes on moving the picture
+        if (e.pointerId === drag.pointerId) [drag.pointerId, drag.x, drag.y] = [second.id, second.x, second.y];
+        goOn(drag);
+        drag.second = null;
+        drag.mode = 'crop';
+        return;
+      }
+      if (e.pointerId !== drag.pointerId) return;
       cancelAnimationFrame(frame);
-      if (drag) finish(drag, e.type === 'pointerup');
-      if (drag?.started) forget = window.setTimeout(() => (wasDragged.current = false), CLICK_MS);
+      finish(drag, e.type === 'pointerup');
+      if (drag.started) forget = window.setTimeout(() => (wasDragged.current = false), CLICK_MS);
       drag = null;
+      isPressed.current = false;
     };
 
     page.addEventListener('pointerdown', down);
+    page.addEventListener('touchmove', keepStill, { passive: false });
     page.addEventListener('pointermove', move);
     page.addEventListener('pointerup', up);
     page.addEventListener('pointercancel', up);
     return () => {
       cancelAnimationFrame(frame);
       page.removeEventListener('pointerdown', down);
+      page.removeEventListener('touchmove', keepStill);
       page.removeEventListener('pointermove', move);
       page.removeEventListener('pointerup', up);
       page.removeEventListener('pointercancel', up);
     };
   }, [scroller, content]);
 
-  return () => wasDragged.current;
+  return { wasDragged: () => wasDragged.current, isPressed: () => isPressed.current };
 }

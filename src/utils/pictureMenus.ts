@@ -1,10 +1,11 @@
 /**
- * What the dial offers for pictures, shapes and the page, and what each choice changes.
+ * What the dial offers for pictures, shapes, large words and the page, and what each choice changes.
  */
 
 import { AttrPatch, attrList, attrMap } from './attrs';
 import { DialItem, DialMenu, DialResult, capital, fillLabel, none, round } from './dialMenus';
 import { patchPictureLine } from './directives';
+import { ClippedTextDirective } from './markdownParser';
 import { COLUMNS, Grid, Place, ROW, placeFor, rectFor } from './pageGrid';
 import { Picture, SHAPES, ShapeName, shapeUrl } from './pictures';
 
@@ -252,6 +253,36 @@ export function newShape(shape: ShapeName, grid: Grid): string {
   if (shape === 'circle') place.rows = round(rectFor(place, grid).width / ROW, 2);
   const fill = shape === 'line' ? null : 'sand';
   return patchPictureLine(`![${capital(shape)}](${shapeUrl(shape)})`, { ...placePatch(place), fill });
+}
+
+// --------------------------------------------------------------------------------------- Large words
+
+export const MASK_NAMES = { clip: 'Photo text', punch: 'Cut-out text' } as const;
+
+export function maskMenu({ text, mode, fills = [] }: ClippedTextDirective): DialMenu {
+  return {
+    title: text,
+    hub: MASK_NAMES[mode],
+    items: [
+      { id: 'words', label: 'Words' },
+      { id: 'fill', label: 'Fill', value: fills.length > 0 ? fillLabel(fills) : mode === 'clip' ? 'Page photo' : 'Card' },
+      {
+        id: 'move',
+        label: 'Move',
+        options: [
+          { id: 'up', label: 'Up' },
+          { id: 'down', label: 'Down' },
+        ],
+      },
+      { id: 'remove', label: 'Remove' },
+    ],
+  };
+}
+
+export function pickMask(ref: string, item: string, option: string): DialResult {
+  if (item === 'words' || item === 'fill') return { command: item };
+  if (item === 'remove') return { ops: [{ type: 'removeMask', ref }] };
+  return { ops: [{ type: 'moveMask', ref, by: option === 'up' ? -1 : 1 }] };
 }
 
 // ---------------------------------------------------------------------------------------------- Page

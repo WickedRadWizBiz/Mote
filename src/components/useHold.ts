@@ -51,7 +51,8 @@ export function useHold(ref: RefObject<HTMLElement | null>, options: HoldOptions
     const move = (e: PointerEvent) => {
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > HOLD_SLOP) cancel();
     };
-    const up = () => {
+    const up = (e: PointerEvent) => {
+      if (!e.isPrimary) return;
       cancel();
       if (!isDown) return;
       isDown = false;

@@ -120,7 +120,7 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
 
   return (
     <div data-block={id} className="picture" style={blockStyle(picture, layout, usedRows)}>
-      <div className="picture-box" style={boxStyle(picture, layout, pageSide)}>
+      <div className="picture-box" data-layer={picture.layer} style={boxStyle(picture, layout, pageSide)}>
         <div
           data-picture={id}
           role="button"
