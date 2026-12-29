@@ -1,11 +1,13 @@
 /** All pages in one row, what the pages look like, and the switch between fixed pages and one that scrolls. */
 
 import React, { RefObject, useEffect, useRef, useState } from 'react';
-import { COLUMN_CHOICES, GUIDE_CHOICES, PageLook } from '../utils/pictureMenus';
+import { COLUMN_CHOICES, GUIDE_CHOICES, NUMBER_CHOICES, PageLook } from '../utils/pictureMenus';
 import { BottomSheet, SheetChoices } from './BottomSheet';
 import { PageWindow } from './PageWindow';
 
 const THUMB = 96;
+
+export type PageChoice = 'columns' | 'guides' | 'numbers';
 
 /** What the sheet knows about fixed pages. */
 export interface SheetPages {
@@ -21,7 +23,11 @@ export interface SheetPages {
 interface PagesSheetProps {
   page: PageLook; // Of the section of the active page
   fixed: SheetPages | null; // null while the note scrolls
-  onChange: (key: 'columns' | 'guides', value: string) => void;
+  keepsDark: boolean | null; // Whether dark pages are printed dark. null: they are light
+  onChange: (key: PageChoice, value: string) => void;
+  onLayout: () => void;
+  onPrint: () => void;
+  onKeepDark: (isOn: boolean) => void;
   onFixed: (isOn: boolean) => void;
   onGoTo: (page: number) => void;
   onAddPage: () => void;
@@ -50,14 +56,13 @@ const Thumb: React.FC<{ fixed: SheetPages; page: number; onGoTo: (page: number) 
   );
 };
 
-/** Names the pages that the choice of columns is for. */
-function columnsLabel(fixed: SheetPages | null): string {
-  if (!fixed || fixed.sections === 1) return 'Columns';
-  const [first, last] = fixed.sectionPages;
-  return first === last ? `Columns on page ${first}` : `Columns on pages ${first} to ${last}`;
-}
+/** Names the pages of one section. */
+export const pagesLabel = ([first, last]: [number, number]) => (first === last ? `page ${first}` : `pages ${first} to ${last}`);
 
-export const PagesSheet: React.FC<PagesSheetProps> = ({ page, fixed, onChange, onFixed, onGoTo, onAddPage, onJoin, onClose }) => (
+/** Names the pages that the choice of columns is for. */
+const columnsLabel = (fixed: SheetPages | null) => (!fixed || fixed.sections === 1 ? 'Columns' : `Columns on ${pagesLabel(fixed.sectionPages)}`);
+
+export const PagesSheet: React.FC<PagesSheetProps> = ({ page, fixed, keepsDark, onChange, onLayout, onPrint, onKeepDark, onFixed, onGoTo, onAddPage, onJoin, onClose }) => (
   <BottomSheet title="Pages" onClose={onClose}>
     {fixed && (
       <>
@@ -69,7 +74,7 @@ export const PagesSheet: React.FC<PagesSheetProps> = ({ page, fixed, onChange, o
         <p className="page-name">
           Page {fixed.current + 1} of {fixed.total}
         </p>
-        <div className="page-actions">
+        <div className="page-actions" data-second>
           <button type="button" onClick={onAddPage}>
             Add page
           </button>
@@ -79,6 +84,14 @@ export const PagesSheet: React.FC<PagesSheetProps> = ({ page, fixed, onChange, o
         </div>
       </>
     )}
+    <div className="page-actions" data-main>
+      <button type="button" onClick={onLayout}>
+        Layout
+      </button>
+      <button type="button" onClick={onPrint}>
+        Save as PDF
+      </button>
+    </div>
     <SheetChoices
       label="View"
       choices={[
@@ -89,6 +102,18 @@ export const PagesSheet: React.FC<PagesSheetProps> = ({ page, fixed, onChange, o
       onChange={(id) => onFixed(id === 'pages')}
     />
     <SheetChoices label={columnsLabel(fixed)} choices={COLUMN_CHOICES} value={page.columns} onChange={(id) => onChange('columns', id)} />
+    {fixed && <SheetChoices label="Page numbers" choices={NUMBER_CHOICES} value={page.numbers} onChange={(id) => onChange('numbers', id)} />}
+    {keepsDark !== null && (
+      <SheetChoices
+        label="Paper in the PDF"
+        choices={[
+          { id: 'light', label: 'Light' },
+          { id: 'dark', label: 'Dark, as shown' },
+        ]}
+        value={keepsDark ? 'dark' : 'light'}
+        onChange={(id) => onKeepDark(id === 'dark')}
+      />
+    )}
     <SheetChoices label="Grid lines" choices={GUIDE_CHOICES} value={page.guides} onChange={(id) => onChange('guides', id)} />
   </BottomSheet>
 );

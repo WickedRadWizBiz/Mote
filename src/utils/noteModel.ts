@@ -50,7 +50,9 @@ export type NoteOp =
   | { type: 'moveMask'; ref: string; by: 1 | -1 }
   | { type: 'removeMask'; ref: string }
   | { type: 'addSection'; after: number; attrs: string }
-  | { type: 'joinSection'; section: number };
+  | { type: 'joinSection'; section: number }
+  // A page break right before a block. The note must have a /page line already
+  | { type: 'breakSection'; beforeId: string; attrs: string };
 
 let idCount = 0;
 const newId = () => `b${++idCount}`;
@@ -254,6 +256,25 @@ function addSection(note: Note, after: number, attrs: string): Note {
   return parseNote(`${above}${lead}/page ${attrs}\n${below ? '\n' : ''}${below}`, note);
 }
 
+/**
+ * A new section that starts with this block. The first /page line speaks for the whole note, so it must
+ * stay the first one: when it is written further down, it goes to the top.
+ */
+function breakSection(from: Note, beforeId: string, attrs: string): Note {
+  const index = indexOf(from, beforeId);
+  const first = findLines(from, isPageLine)[0];
+  if (index === -1 || !first) return from;
+  let note = from;
+  if (first.gap > index) {
+    const lines = from.gaps[first.gap].split('\n');
+    const [line] = lines.splice(first.line, 1);
+    note = { ...from, gaps: from.gaps.map((gap, i) => (i === 0 ? `${line}\n` : '') + (i === first.gap ? lines.join('\n') : gap)) };
+  }
+  const { above, below } = cutNote(note, index);
+  const lead = !above || above.endsWith('\n\n') ? '' : above.endsWith('\n') ? '\n' : '\n\n';
+  return parseNote(`${above}${lead}/page ${attrs}\n\n${below}`, note);
+}
+
 /** Takes the page break away, so that the text goes on where the section before it ends. */
 function joinSection(note: Note, section: number): Note {
   const spot = findLines(note, isPageLine)[section];
@@ -349,6 +370,8 @@ export function applyOp(note: Note, op: NoteOp): Note {
       return addSection(note, op.after, op.attrs);
     case 'joinSection':
       return joinSection(note, op.section);
+    case 'breakSection':
+      return breakSection(note, op.beforeId, op.attrs);
     case 'remove':
       return removeBlock(note, op.id);
     case 'split':

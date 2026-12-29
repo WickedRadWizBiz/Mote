@@ -5,10 +5,11 @@
 import { AttrPatch, attrList, attrMap } from './attrs';
 import { DialItem, DialMenu, DialResult, capital, fillLabel, none, round } from './dialMenus';
 import { patchPictureLine } from './directives';
+import { LayoutName, layoutLabel, layoutOf } from './layouts';
 import { ClippedTextDirective } from './markdownParser';
-import { PagePlace, bandsForColumn, columnBox, columnsPerPage, pagePlaceFor, pageRect, PAGE } from './pageFlow';
+import { PagePlace, TextPlace, bandsForColumn, columnBox, columnsPerPage, pagePlaceFor, pageRect, PAGE } from './pageFlow';
 import { COLUMNS, Grid, Place, ROW, Rect, placeFor, rectFor } from './pageGrid';
-import { Picture, SHAPES, ShapeName, shapeUrl } from './pictures';
+import { Picture, SCRIMS, SHAPES, ShapeName, shapeUrl } from './pictures';
 
 export interface PictureChoice {
   id: string;
@@ -174,9 +175,14 @@ function frameItem(picture: Picture): DialItem {
       ...(isLine ? [] : corners),
       { id: 'line', label: isLine ? 'Thickness' : 'Line', value: line, stays: true },
       { id: 'snap', label: 'Snap', value: picture.snap ? 'On' : 'Off' },
+      ...(picture.shape ? [] : [{ id: 'scrim', label: 'Soft edge', value: picture.scrim ? SCRIM_LABELS[picture.scrim] : 'Off', stays: true }]),
     ],
   };
 }
+
+/** Off, then fading at the bottom, the top and all around. */
+const nextScrim = ({ scrim }: Picture) => SCRIMS[scrim === null ? 0 : SCRIMS.indexOf(scrim) + 1] ?? null;
+const SCRIM_LABELS = { bottom: 'Bottom', top: 'Top', radial: 'All around' } as const;
 
 export const SHAPE_CHOICES = SHAPES.map((id) => ({ id, label: capital(id) }));
 
@@ -264,6 +270,8 @@ export function pickPicture(choice: PictureChoice, item: string, option: string)
     case 'frame/line':
       if (picture.shape === 'line') return patch({ line: String(THICKNESS.find((px) => px > picture.line) ?? THICKNESS[0]) });
       return patch({ line: picture.line ? null : '2' });
+    case 'frame/scrim':
+      return patch({ scrim: nextScrim(picture) });
     case 'frame/snap':
       return { command: 'snap' };
     case 'shape/box':
@@ -358,7 +366,17 @@ export const GUIDE_CHOICES = [
   { id: '32', label: 'Wide' },
 ];
 
+/** What stands at the bottom of every page. */
+export const NUMBER_CHOICES = [
+  { id: 'off', label: 'Off' },
+  { id: 'numbers', label: 'Number' },
+  { id: 'running', label: 'With title' },
+];
+
 export interface PageLook {
+  layout: LayoutName | null;
+  text: TextPlace;
+  numbers: string;
   columns: string;
   guides: string;
   fills: string[]; // Layers behind everything, bottom first
@@ -371,7 +389,17 @@ export function readPage(raw: string): PageLook {
     const value = attrs.get(key);
     return choices.find(({ id }) => id === value)?.id ?? fallback;
   };
-  return { columns: known(COLUMN_CHOICES, 'columns', '1'), guides: known(GUIDE_CHOICES, 'guides', 'off'), fills: attrList(raw, 'fill'), fixed: attrs.has('fixed') };
+  const text = attrs.get('text');
+  const isOn = (key: string) => attrs.has(key) && attrs.get(key) !== 'off';
+  return {
+    layout: layoutOf(raw),
+    text: text === 'middle' || text === 'bottom' ? text : 'top',
+    numbers: isOn('running') ? 'running' : isOn('numbers') ? 'numbers' : 'off',
+    columns: known(COLUMN_CHOICES, 'columns', '1'),
+    guides: known(GUIDE_CHOICES, 'guides', 'off'),
+    fills: attrList(raw, 'fill'),
+    fixed: attrs.has('fixed'),
+  };
 }
 
 export function pageMenu(page: PageLook): DialMenu {
@@ -390,6 +418,7 @@ export function pageMenu(page: PageLook): DialMenu {
       { id: 'fill', label: 'Fill', value: fillLabel(page.fills) },
       group('columns', 'Columns', COLUMN_CHOICES),
       group('guides', 'Grid', GUIDE_CHOICES),
+      { id: 'layout', label: 'Layout', value: page.layout ? layoutLabel(page.layout) : 'None' },
     ],
   };
 }
@@ -398,7 +427,11 @@ export function pageMenu(page: PageLook): DialMenu {
 export function pickPage(item: string, option: string, section = 0): DialResult {
   if (item === 'picture') return { command: 'add-picture' };
   if (item === 'shape') return { command: `add-${option as ShapeName}` };
-  if (item === 'fill') return { command: 'fill' };
+  if (item === 'fill' || item === 'layout') return { command: item };
+  if (item === 'numbers') {
+    const patch = { numbers: option === 'off' ? null : true, running: option === 'running' ? true : null } as const;
+    return { ops: [{ type: 'pageAttrs', section: 0, patch }] };
+  }
   const isDefault = option === '1' || option === 'off';
   return { ops: [{ type: 'pageAttrs', section: item === 'columns' ? section : 0, patch: { [item]: isDefault ? null : option } }] };
 }

@@ -8,18 +8,22 @@
 
 import React, { useLayoutEffect } from 'react';
 import { boxFill } from '../utils/fills';
+import { coversFolio, foliosFor, noteTitle } from '../utils/folios';
+import { needsPicture } from '../utils/layouts';
 import { ParsedDocument, readMask } from '../utils/markdownParser';
 import { Block, Section } from '../utils/noteModel';
 import { Obstacle, PAGE, PAGE_GRID, pageRect } from '../utils/pageFlow';
 import { Rect } from '../utils/pageGrid';
 import { readPage } from '../utils/pictureMenus';
 import { Picture, readPicture } from '../utils/pictures';
+import { plainText } from '../utils/richText';
 import { SolarPalette } from '../utils/solarMath';
 import { StyleSheet, resolveText } from '../utils/styles';
 import { Photos } from '../utils/usePhotos';
-import { BackdropLayer, DepthSplitLayer, MaskedText, OverlayLayer } from './CanvasLayers';
+import { BackdropLayer, DepthSplitLayer, MaskRole, MaskedText, OverlayLayer } from './CanvasLayers';
 import { hasDropCap } from './PageFlow';
-import { PictureBlock } from './PictureBlock';
+import { PageFolio } from './PageFolio';
+import { PaperRect, PictureBlock } from './PictureBlock';
 import { FlowText, SectionFlow } from './SectionFlow';
 import { TextBlock } from './TextBlock';
 import { useOutlines } from './useOutlines';
@@ -45,11 +49,14 @@ interface PageViewProps {
   onTextChange: (id: string, text: string) => void;
   onDone: (id: string, isGoingOn: boolean) => void;
   onChoosePicture: (id: string) => void;
+  onFillSlot: (section: number) => void;
 }
 
 const BAR = 56;
 const BELOW = 12;
 const TRIM = 5; // Taken off the paper at its outer edges on the screen, so that pages stand apart
+const SHORT_START = 110; // Characters. A first paragraph with fewer has no lines for a drop cap to stand beside
+const LEAST_SLOT = 130;
 const STILL = { dx: 0, dy: 0, trackingBoost: 0 };
 
 interface Placed {
@@ -71,7 +78,7 @@ const PaperGrid: React.FC<{ guide: GridGuide }> = ({ guide }) => (
 
 export const PageView: React.FC<PageViewProps> = (props) => {
   const { pages, sections, blocks, parsedDoc, sheetOf, photos, palette, selectedId } = props;
-  const { view, fit, starts, layouts, total } = pages;
+  const { view, fit, starts, layouts, total, lead } = pages;
   const { scale, perView, spread, side, top } = fit;
 
   // --------------------------------------------------------------------------------- Pictures
@@ -94,18 +101,27 @@ export const PageView: React.FC<PageViewProps> = (props) => {
         page: item.picture.page! - 1,
         rect: pageRect(placeOf(item.picture), item.picture.bleed),
         wrap: item.picture.wrap,
+        isAtTop: item.picture.bleed && item.picture.row === 1 && item.picture.span === 6,
         outline: item.picture.wrap === 'outline' ? outlineOf(framed(item)) : undefined,
       }));
 
   /** Bleeding pictures end where the paper is cut on the screen. */
-  const trims = (page: number) => ({ left: page % perView === 0 ? TRIM : 0, right: page % perView === perView - 1 || page === total - 1 ? TRIM : 0 });
-  const onStrip = (page: number, { x, y, width, height }: Rect): Rect => {
+  const isLeft = (page: number) => (page + lead) % perView === 0;
+  const isRight = (page: number) => (page + lead) % perView === perView - 1;
+  const trims = (page: number) => ({ left: isLeft(page) || page === 0 ? TRIM : 0, right: isRight(page) || page === total - 1 ? TRIM : 0 });
+  const onStrip = (page: number, { x, y, width, height }: Rect): PaperRect => {
     const { left, right } = trims(page);
     const [from, to] = [Math.max(x, x < PAGE.side ? left : 0), Math.min(x + width, PAGE.width - (x + width > PAGE.width - PAGE.side ? right : 0))];
-    return { x: page * PAGE.width + from, y, width: to - from, height };
+    return { x: page * PAGE.width + from, y, width: to - from, height, cut: { left: from - x, right: x + width - to } };
   };
 
-  const drawPicture = ({ block, picture }: Placed, paper: Rect | 'column') => (
+  /** How far up the words reach over a picture, for the paper to rise just as far. */
+  const wordsOver = (section: number): number | undefined => {
+    const { free: room } = layouts[section];
+    return room && PAGE.height - room.y - room.height;
+  };
+
+  const drawPicture = ({ block, picture, section }: Placed, paper: PaperRect | 'column') => (
     <PictureBlock
       key={block.id}
       id={block.id}
@@ -114,6 +130,7 @@ export const PageView: React.FC<PageViewProps> = (props) => {
       hasTextBelow={false}
       usedRows={0}
       paper={paper}
+      words={picture.scrim === 'bottom' ? wordsOver(section) : undefined}
       pageSide={0}
       isSelected={block.id === selectedId}
       isInside={block.id === selectedId && props.isInside}
@@ -132,17 +149,37 @@ export const PageView: React.FC<PageViewProps> = (props) => {
     return spot ? [{ item, page: starts[item.section] + spot.page - 1, rect: spot.rect }] : [];
   });
 
+  // --------------------------------------------------------------------------- Layouts and page numbers
+
+  const looks = sections.map(({ attrs }) => readPage(attrs));
+  const [{ layout: firstLayout }] = looks;
+  const isOverPicture = (section: number) => looks[section].layout === 'cover' && placed.some((item) => item.section === section && item.picture.layer === 'under');
+  const folios = foliosFor(
+    sections,
+    layouts.map((one) => one.pages),
+    noteTitle(parsedDoc, blocks),
+    (page) => free.some((item) => item.page === page && item.item.picture.layer !== 'over' && coversFolio(item.rect))
+  );
+
+  /** Where a layout waits for a picture: in the free room above the text, or else in the margin. It is never saved or printed. */
+  const slots = sections.flatMap(({ attrs, blocks: own }, section) => {
+    if (!needsPicture(attrs, own)) return [];
+    const { free: room } = layouts[section];
+    const isFrame = room !== undefined && room.height >= LEAST_SLOT;
+    return [{ section, isFrame, rect: isFrame ? { x: PAGE.side, y: room.y, width: PAGE_GRID.width, height: room.height - 24 } : { x: PAGE.side, y: 4, width: PAGE_GRID.width, height: PAGE.top - 8 } }];
+  });
+
   // ------------------------------------------------------------------------------------- Text
 
   const backdropSrc = photos.src(parsedDoc.backdropAssets[0]?.url ?? '');
   const lastId = blocks[blocks.length - 1]?.id;
-  const capBlock = blocks.find((block) => block.kind === 'text' && hasDropCap(blocks, block, { ...resolveText(sheetOf(block), block.attrsLine), dropCap: null }));
+  const noteStart = blocks.find((block) => block.kind === 'text' && hasDropCap(blocks, block, { ...resolveText(sheetOf(block), block.attrsLine), dropCap: null }));
 
   const drawBlock = (section: number) => (block: Block, flow: FlowText) => {
     if (block.kind === 'mask') {
       return (
         <div key={block.id} className="page-block">
-          <MaskedText id={block.id} isBlock clip={readMask(block.text)!} palette={palette} backdropSrc={backdropSrc} />
+          <MaskedText id={block.id} isBlock clip={readMask(block.text)!} backdropSrc={backdropSrc} />
         </div>
       );
     }
@@ -167,17 +204,22 @@ export const PageView: React.FC<PageViewProps> = (props) => {
     );
   };
 
+  // One line of text beside a large letter looks like a mistake, so a page with a layout has none then
+  const capBlock = noteStart && firstLayout && plainText(noteStart.text).length < SHORT_START && resolveText(sheetOf(noteStart), noteStart.attrsLine).dropCap === null ? undefined : noteStart;
+
+  const maskRole: MaskRole | undefined =
+    firstLayout === 'cover' ? { kind: 'masthead', color: 'var(--swatch-ink)' } : firstLayout ? { kind: 'kicker', color: 'var(--swatch-bronze)' } : undefined;
   const hasTop = parsedDoc.clippedSections.length > 0 || parsedDoc.depthSplitAssets.length > 0;
   const topLayers = !hasTop ? null : (
     <>
       {parsedDoc.depthSplitAssets.length > 0 && (
         <div className="page-block page-depth">
-          <DepthSplitLayer parsedDoc={parsedDoc} palette={palette} photos={photos} tracking={props.letters} />
+          <DepthSplitLayer parsedDoc={parsedDoc} photos={photos} tracking={props.letters} />
         </div>
       )}
       {parsedDoc.clippedSections.map((clip, i) => (
         <div key={i} className="page-block">
-          <MaskedText id={`top:${i}`} clip={clip} palette={palette} backdropSrc={backdropSrc} />
+          <MaskedText id={`top:${i}`} clip={clip} backdropSrc={backdropSrc} role={maskRole} />
         </div>
       ))}
     </>
@@ -188,7 +230,7 @@ export const PageView: React.FC<PageViewProps> = (props) => {
     if (pages.current >= total) pages.goTo(total - 1, true);
   }, [total]);
 
-  const spreads = Array.from({ length: Math.ceil(total / perView) }, (_, i) => i);
+  const spreads = Array.from({ length: Math.ceil((total + lead) / perView) }, (_, i) => i);
   const height = PAGE.height * scale;
   // While the pages are larger, the room below stays the same, or they would move when the keyboard goes
   const room = pages.isZoomed ? Math.max(props.room, view.height / 2) : props.room;
@@ -202,13 +244,13 @@ export const PageView: React.FC<PageViewProps> = (props) => {
         <div key={i} className="pages-stop" style={{ left: side + i * spread, width: spread }} />
       ))}
 
-      <div data-strip className="pages-strip" style={{ left: side, top, width: total * PAGE.width, height: PAGE.height, transform: `scale(${scale})`, '--scale': scale } as React.CSSProperties}>
+      <div data-strip className="pages-strip" style={{ left: side + (lead * spread) / perView, top, width: total * PAGE.width, height: PAGE.height, transform: `scale(${scale})`, '--scale': scale } as React.CSSProperties}>
         {spreads.map((i) => {
-          const pagesHere = Math.min(perView, total - i * perView);
-          return <div key={i} className="paper-shadow" style={{ left: i * perView * PAGE.width + TRIM, width: pagesHere * PAGE.width - 2 * TRIM }} />;
+          const [from, to] = [Math.max(0, i * perView - lead), Math.min(total, (i + 1) * perView - lead)];
+          return <div key={i} className="paper-shadow" style={{ left: from * PAGE.width + TRIM, width: (to - from) * PAGE.width - 2 * TRIM }} />;
         })}
-        {sections.flatMap(({ attrs, blocks: own }, section) => {
-          const look = readPage(attrs);
+        {sections.flatMap(({ blocks: own }, section) => {
+          const look = looks[section];
           return Array.from({ length: layouts[section].pages }, (_, i) => {
             const page = starts[section] + i;
             const { left, right } = trims(page);
@@ -219,7 +261,7 @@ export const PageView: React.FC<PageViewProps> = (props) => {
                 data-section={section}
                 data-page={i + 1}
                 data-columns={look.columns}
-                data-side={perView === 1 ? undefined : page % 2 === 0 ? 'left' : 'right'}
+                data-side={perView === 1 || (page === 0 && lead === 1) ? undefined : isLeft(page) ? 'left' : 'right'}
                 data-is-last={page === total - 1 || undefined}
                 className="paper"
                 style={{ left: page * PAGE.width + left, width: PAGE.width - left - right }}
@@ -235,15 +277,21 @@ export const PageView: React.FC<PageViewProps> = (props) => {
         })}
 
         <div className="paper-layer" style={{ zIndex: -2 }}>
-          <BackdropLayer parsedDoc={parsedDoc} palette={palette} photos={photos} />
+          {/* A wash without a picture under it would only make the first page of a layout look stained */}
+          {(parsedDoc.backdropAssets.length > 0 || !firstLayout) && <BackdropLayer parsedDoc={parsedDoc} photos={photos} />}
         </div>
 
-        {sections.map(({ attrs, blocks: own }, section) => (
+        {folios.map((folio, page) => folio && <PageFolio key={page} folio={folio} index={page} />)}
+
+        {sections.map(({ blocks: own }, section) => (
           <SectionFlow
             key={section}
             index={section}
+            layout={looks[section].layout}
+            isOverPicture={isOverPicture(section)}
+            text={looks[section].text}
             blocks={own.filter((block) => !placed.some((item) => item.block.id === block.id))}
-            columns={readPage(attrs).columns}
+            columns={looks[section].columns}
             start={starts[section]}
             pages={layouts[section].pages}
             placed={placed.filter((item) => item.section === section).map(({ picture }) => ({ page: picture.page! - 1 }))}
@@ -258,6 +306,14 @@ export const PageView: React.FC<PageViewProps> = (props) => {
         ))}
 
         {free.map(({ item, page, rect }) => drawPicture(item, onStrip(page, rect)))}
+
+        {slots.map(({ section, isFrame, rect }) => (
+          <div key={section} data-slot={isFrame ? 'frame' : 'line'} className="page-slot" style={{ left: starts[section] * PAGE.width + rect.x, top: rect.y, width: rect.width, height: rect.height }}>
+            <button type="button" onClick={() => props.onFillSlot(section)}>
+              Add picture
+            </button>
+          </div>
+        ))}
 
         <div className="paper-layer" style={{ zIndex: 12 }}>
           <OverlayLayer parsedDoc={parsedDoc} palette={palette} photos={photos} hasStamp={false} />

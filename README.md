@@ -1,6 +1,6 @@
 # Mote
 
-A minimalist, mobile-first writing and publishing app. This repository holds the web prototype, built with React, TypeScript and Vite. Documents are saved in the browser's local storage. See [MOTE_SPECIFICATION.md](MOTE_SPECIFICATION.md) for the full design.
+A minimalist, mobile-first writing and publishing app. This repository holds the web prototype, built with React, TypeScript and Vite. Documents are saved in the browser's local storage. A plain note becomes magazine pages with one of five layouts (Pages → Layout), and Pages → Save as PDF exports them as they look on the screen. See [MOTE_SPECIFICATION.md](MOTE_SPECIFICATION.md) for the full design.
 
 ## Setup
 

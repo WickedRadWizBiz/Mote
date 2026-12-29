@@ -343,3 +343,20 @@ test('Enter and Backspace anywhere in formatted text give it back, also when the
   const { next, added } = enter(parseNote(texts[0]), 0, 8);
   assert.equal(joinNote(applyOp(next, { type: 'joinText', id: added.id })), texts[0]);
 });
+
+test('a page breaks right before a paragraph, and joining takes the break away', () => {
+  for (const raw of [PAGES, '# T\n/page fixed\n\nOne.\n\nTwo.', '/page fixed\nOne.\nTwo.\n\n/text quote\nThree.\n']) {
+    const note = parseNote(raw);
+    const { id } = note.blocks[1];
+    const broken = applyOp(note, { type: 'breakSection', beforeId: id, attrs: 'columns:3' });
+    assert.equal(sectionOf(broken, id), 1);
+    assert.deepEqual(ids(broken), ids(note));
+    assert.equal(sectionsOf(broken)[1].attrs, 'columns:3');
+    assert.equal(sectionTexts(joinNote(applyOp(broken, { type: 'joinSection', section: 1 }))).length, sectionTexts(raw).length);
+  }
+  // The first line speaks for the whole note, so it goes above the break
+  const late = parseNote('One.\n\nTwo.\n\n/page fixed\n\nThree.');
+  assert.equal(joinNote(applyOp(late, { type: 'breakSection', beforeId: late.blocks[1].id, attrs: 'columns:2' })), '/page fixed\nOne.\n\n/page columns:2\n\nTwo.\n\n\nThree.');
+  const none = parseNote('One.\n\nTwo.');
+  assert.equal(applyOp(none, { type: 'breakSection', beforeId: none.blocks[1].id, attrs: '' }), none);
+});

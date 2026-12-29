@@ -8,12 +8,14 @@ import { flushSync } from 'react-dom';
 import { DialCommand, capital, dragSpacing, setTextFills, shiftAlign, spacingFor, textFills } from '../utils/dialMenus';
 import { patchPictureLine } from '../utils/directives';
 import { readParagraphText, rewriteParagraph, sourceOffset, textOffset, textRange, visibleOffset, visibleRange } from '../utils/editableText';
+import { hasCover, noteTitle } from '../utils/folios';
+import { LayoutName, Shapes, applyLayout, layoutLabel, layoutOf } from '../utils/layouts';
 import { vibrate } from '../utils/haptics';
 import { copyWords, readWords } from '../utils/clipboard';
 import { parseMoteMarkdown } from '../utils/markdownParser';
 import { changeEnd } from '../utils/noteHistory';
 import { patchAttrs } from '../utils/attrs';
-import { NoteOp, freePlace, isEmptyText, joinNote, pageAttrs, sectionOf, sectionsOf, textBefore } from '../utils/noteModel';
+import { Note, NoteOp, applyOp, freePlace, isEmptyText, joinNote, pageAttrs, sectionOf, sectionsOf, textBefore } from '../utils/noteModel';
 import { PAGE, PAGE_GRID, freePlaceOnPage, pageRect } from '../utils/pageFlow';
 import { COLUMNS, GAP, Place, ROW } from '../utils/pageGrid';
 import { lineBeforeTurn, rememberTurn } from '../utils/pageTurns';
@@ -22,8 +24,8 @@ import { MASK_NAMES, newShape, paperPlace, pickPage, placePatch, readPage, shape
 import { Picture, ShapeName, readPicture } from '../utils/pictures';
 import { copyRange, insertAt, plainText, removeRange, visibleAt } from '../utils/richText';
 import { RippleSource } from '../utils/rippleMath';
-import { SolarPalette } from '../utils/solarMath';
-import { SWATCHES, isDarkPage, styleSheet, swatch } from '../utils/styles';
+import { SolarPalette, getAtmosphericPalette } from '../utils/solarMath';
+import { isDarkPage, styleSheet } from '../utils/styles';
 import { NoteEditor } from '../utils/useNote';
 import { usePhotos } from '../utils/usePhotos';
 import { Dial } from './Dial';
@@ -32,10 +34,13 @@ import { FillPanel, FillSubject } from './FillPanel';
 import { MoteBar } from './MoteBar';
 import { InsertPlace, PageSheet, PictureUse, Sheet } from './PageSheet';
 import { Notice } from './Notice';
+import { pagesLabel } from './PagesSheet';
+import { PrintPages } from './PrintPages';
 import { SpatialCanvas } from './SpatialCanvas';
 import { TextActions } from './TextActions';
 import { TurnButtons } from './TurnButtons';
 import { caretBox, typedIn } from './caret';
+import { pageTheme, pageVariables } from './pageVariables';
 import { Spot, isBelowText, scrollWhenSettled, spotAt, textAfter } from './pagePlaces';
 import {
   PageTarget,
@@ -61,6 +66,7 @@ import { useKeyboardInset } from './useKeyboardInset';
 import { DialTarget, usePageDial } from './usePageDial';
 import { usePages } from './usePages';
 import { GridGuide, anchorIdOf, guideAt, measureAnchors, usePictureDrag } from './usePictureDrag';
+import { usePrint } from './usePrint';
 import { usePullDown } from './usePullDown';
 import { TextDrag, useTextDrag } from './useTextDrag';
 import { useTextTaps } from './useTextTaps';
@@ -74,6 +80,7 @@ const ACTIONS_ROOM = 68; // A hint may stand above Cut, Copy and Paste
 const TYPING_ROOM = 8;
 const PANEL_PX = 420; // The fill panel, over fixed pages
 const MEDITATION_PX = 190; // Its words stand above the page
+const SETTLE_MS = 600;
 const NEW_TEXT = 'Begin writing here';
 
 const isMenuKey = (e: { key: string; shiftKey: boolean }) => e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey);
@@ -89,6 +96,7 @@ interface PageEditorProps {
   onAddRipple: (ripple: RippleSource) => void;
   notice: string | null;
   onNotice: (text: string) => void;
+  printRequest: number; // Counts how often the menu asked to print
 }
 
 const isBeside = (picture: Picture) => picture.layer === 'text' && picture.wrap !== 'jump';
@@ -113,6 +121,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   onAddRipple,
   notice,
   onNotice,
+  printRequest,
 }) => {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -128,6 +137,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const [isTopShown, setIsTopShown] = useState(false); // On a phone held sideways, where it is put away
   const copied = useRef({ words: '', source: '' }); // Keeps the formatting for pasting inside Mote
   const lastTap = useRef({ id: '', count: 0, at: 0 });
+  const [keepsDark, setKeepsDark] = useState(false); // Prints dark pages dark
+  const goal = useRef<{ section: number; at: number } | null>(null); // Where the view goes once the pages are laid out again
   const guideTimer = useRef(0);
   const { hint, show: showHint } = useHints();
   const keyboard = useKeyboardInset();
@@ -173,9 +184,10 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  const pages = usePages(scrollerRef, { isFixed, sections: sections.length, session: editor.session, headRoom: isMeditationActive ? MEDITATION_PX : 0 });
+  const pages = usePages(scrollerRef, { isFixed, sections: sections.length, session: editor.session, headRoom: isMeditationActive ? MEDITATION_PX : 0, hasCover: hasCover(sections[0].attrs) });
   /** Columns and fills are those of a section, grid lines those of the note. */
   const pageOf = (section: number) => ({ ...readPage(pageAttrs(parsedDoc.pageLines, section)), guides: page.guides });
+  const pagesOf = (section: number): [number, number] => [pages.starts[section] + 1, pages.starts[section] + pages.layouts[section].pages];
   const currentSection = Math.max(0, pages.starts.filter((start) => start <= pages.active).length - 1);
   // On fixed pages it depends on the section, and in one column on the pictures around each paragraph
   const looseIds = useMemo(() => {
@@ -184,6 +196,12 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   }, [isFixed, sections, JSON.stringify(pages.layouts.map(({ beside }) => beside))]);
   const sheetOf = (id: string) => (looseIds.has(id) ? textStyles.loose : textStyles.full);
   const savedSheetOf = (id: string) => (looseIds.has(id) ? savedStyles.loose : savedStyles.full);
+  // Pages before it may still be added while the lines settle
+  useLayoutEffect(() => {
+    if (!goal.current || !isFixed) return;
+    if (performance.now() - goal.current.at > SETTLE_MS) goal.current = null;
+    else pages.goTo(pages.starts[goal.current.section] ?? 0, true);
+  }, [isFixed, pages.starts.join()]);
   useEffect(() => {
     if (page.fixed && !supportsFlow()) onNotice("This browser can't show pages yet");
   }, [page.fixed, editor.session]);
@@ -307,8 +325,49 @@ export const PageEditor: React.FC<PageEditorProps> = ({
       return;
     }
     const src = file ? URL.createObjectURL(file) : (photos.src(url) ?? url);
-    await addPicture(use.at, url, src);
+    if (use.to === 'slot') await fillSlot(use.section, url, src);
+    else await addPicture(use.at, url, src);
     if (file) URL.revokeObjectURL(src);
+  };
+
+  // --------------------------------------------------------------------------------------- Layouts
+
+  /** How tall the pictures of the note are for their width, as far as they are here. */
+  const shapesNow = (): Shapes => {
+    const placed = note.blocks.flatMap((b) => (b.kind === 'picture' ? [readPicture(b.text)!.url] : []));
+    const urls = [...parsedDoc.backdropAssets, ...parsedDoc.depthSplitAssets].map(({ url }) => url).concat(placed);
+    return Object.fromEntries(
+      urls.map((url) => {
+        const image = new Image();
+        image.src = photos.src(url) ?? '';
+        return [url, image.complete && image.naturalWidth ? image.naturalHeight / image.naturalWidth : undefined];
+      })
+    );
+  };
+
+  /** One step to undo. Turns the note into pages if it is not. */
+  const lay = (section: number, layout: LayoutName, shapes: Shapes, before: (note: Note) => Note = (same) => same) => {
+    if (!supportsFlow()) return onNotice("This browser can't show pages yet");
+    setSheet(null);
+    setSelected(null);
+    setChosen(null);
+    editor.change((now) => {
+      const laid = applyLayout(before(now), section, layout, shapes);
+      goal.current = { section: laid.section, at: performance.now() };
+      return laid.note;
+    });
+    onNotice(layoutLabel(layout));
+  };
+
+  /** The picture that a layout was waiting for. The page is laid out again around it. */
+  const fillSlot = async (section: number, url: string, src: string) => {
+    const { session: since } = editor.latest();
+    const { width, height } = await loadSize(src);
+    const own = sectionsOf(editor.latest().note)[section];
+    const layout = own && layoutOf(own.attrs);
+    if (!isStillOpen(since) || !layout) return;
+    const source = patchPictureLine('![Picture](new)', {}, { url });
+    lay(section, layout, { ...shapesNow(), [url]: height / width }, (now) => applyOp(now, { type: 'insert', beforeId: own.blocks[0]?.id ?? null, source, section }));
   };
 
   /** Shows where the grid is for a moment, or lets it fade when snapping goes off. */
@@ -430,6 +489,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const runCommand = (command: DialCommand, target: DialTarget) => {
     if (command === 'fill') return setFilling(target);
     if (command === 'add-picture') return setSheet({ kind: 'picture', use: { to: 'add', at: placeAt(target.x, target.y) } });
+    if (command === 'layout') return setSheet({ kind: 'layout', section: (target.kind === 'page' && target.spot?.section) || 0 });
     if (command.startsWith('add-')) return addShape(placeAt(target.x, target.y), command.slice(4) as ShapeName);
     if (target.kind === 'mask' && command === 'words') setSheet({ kind: 'words', ref: target.ref });
     if (target.kind !== 'picture') return;
@@ -572,7 +632,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     isHeld,
     onPreview: editor.preview,
     onCommit: (ops) => editor.apply(ops),
-    onTurn: (by) => pages.goTo(Math.min(pages.total - 1, Math.max(0, pages.current + by * pages.fit.perView))),
+    onTurn: pages.turn,
     onDragging: pages.hold,
     onGuide: (guide) => {
       clearTimeout(guideTimer.current);
@@ -658,7 +718,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   /** Sheets act on the page that was touched last. */
   const onPaperPress = useEffectEvent((e: PointerEvent) => {
     const spot = isFixed && e.isPrimary && !(e.target as HTMLElement).closest('button') ? spotAt(contentRef.current, e.clientX, e.clientY) : null;
-    if (spot && spot.index >= pages.current && spot.index < pages.current + pages.fit.perView) pages.setActive(spot.index);
+    if (spot && pages.isInView(spot.index)) pages.setActive(spot.index);
   });
 
   const onClick = useEffectEvent((e: MouseEvent) => {
@@ -822,7 +882,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const isOnPage = document.activeElement === document.body || document.activeElement === scrollerRef.current;
     if (isFixed && turn && isOnPage && !sheet && !dial.target && !(e.ctrlKey || e.metaKey || e.altKey)) {
       e.preventDefault();
-      turnPage(turn);
+      pages.turn(turn);
     }
     if (!(e.ctrlKey || e.metaKey) || (e.target as HTMLElement).tagName === 'INPUT') return;
     const key = e.key.toLowerCase();
@@ -935,8 +995,6 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     writeAt(at);
   };
 
-  const turnPage = (by: number) => pages.goTo(Math.min(pages.total - 1, Math.max(0, pages.current + by * pages.fit.perView)));
-
   /** An empty page after the section of the active page, which looks the same. */
   const addPage = () => {
     const { attrs } = sections[currentSection];
@@ -1015,15 +1073,40 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     if (block) editor.apply([{ type: 'text', id, text: patchPictureLine(block.text, {}, { alt }) }]);
   };
 
+  // ----------------------------------------------------------------------------------------- Printing
+
+  const wasRaw = useRef(false);
+  const { isPrinting, print } = usePrint({
+    content: contentRef,
+    title: noteTitle(saved, note.blocks),
+    photos: notePictures().flatMap(({ url }) => photos.src(url) ?? []),
+    onStart: () => {
+      const el = textAt(document.activeElement);
+      wasRaw.current = isRawEdit;
+      flushSync(() => {
+        if (el?.isContentEditable) endEditing(el);
+        setSheet(null);
+        setSelected(null);
+        setChosen(null);
+        setFilling(null);
+        setIsRawEdit(false);
+      });
+    },
+    onEnd: () => setIsRawEdit(wasRaw.current),
+    onNotice,
+  });
+  const printFromMenu = useEffectEvent(print);
+  useEffect(() => {
+    if (printRequest > 0) printFromMenu();
+  }, [printRequest]);
+  const isDark = isDarkPage(palette);
+
   // ------------------------------------------------------------------------------------------ View
 
   const variables = {
-    ...Object.fromEntries(SWATCHES.map((name) => [`--swatch-${name}`, swatch(name, palette)])),
-    ...photos.cssVariables,
-    '--page': palette.canvasBg,
+    ...pageVariables(palette, photos),
     '--keyboard': `${keyboard}px`,
     '--side': `${pages.fit.side}px`,
-    '--drop-cap-color': palette.mode === 'night' ? '#A2B1C6' : '#996C42',
   } as React.CSSProperties;
 
   const wantsActions = isTouch && !isRawEdit && !sheet && !filling && !dial.target && (words !== '' || (hasCursor && isCaretNew));
@@ -1065,7 +1148,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   }, [wantsActions, chosen, keyboard]);
 
   return (
-    <div className="contents" data-filling={filling ? '' : undefined} data-actions={hasActions || undefined} data-sideways={pages.isSideways || undefined} data-top-shown={isTopShown || undefined} data-zooming={pages.isZoomed || undefined} data-theme={isDarkPage(palette) ? 'night' : 'day'} style={variables}>
+    <div className="contents" data-filling={filling ? '' : undefined} data-actions={hasActions || undefined} data-sideways={pages.isSideways || undefined} data-top-shown={isTopShown || undefined} data-zooming={pages.isZoomed || undefined} data-theme={pageTheme(palette)} style={variables}>
       <SpatialCanvas
         scrollerRef={scrollerRef}
         contentRef={contentRef}
@@ -1105,11 +1188,12 @@ export const PageEditor: React.FC<PageEditorProps> = ({
         }}
         onDone={editor.settle}
         onChoosePicture={(id) => setSheet({ kind: 'picture', use: { to: 'swap', id } })}
+        onFillSlot={(section) => setSheet({ kind: 'picture', use: { to: 'slot', section } })}
         onKeyDown={handleKeyDown}
         onPointerDown={handlePointerDown}
       />
 
-      {isFixed && !pages.isSideways && !pages.isZoomed && <TurnButtons pages={pages} onTurn={turnPage} />}
+      {isFixed && !pages.isSideways && !pages.isZoomed && <TurnButtons pages={pages} onTurn={pages.turn} />}
       {pages.isSideways && !pages.isZoomed && (
         <div className="side-room">
           {!isTopShown && (
@@ -1148,7 +1232,13 @@ export const PageEditor: React.FC<PageEditorProps> = ({
       {sheet && (
         <PageSheet
           sheet={sheet}
-          page={isFixed ? pageOf(currentSection) : page}
+          page={isFixed ? { ...pageOf(currentSection), numbers: page.numbers } : page}
+          layout={sheet.kind === 'layout' ? readPage(pageAttrs(parsedDoc.pageLines, sheet.section)).layout : null}
+          layoutPages={sheet.kind === 'layout' && isFixed && sections.length > 1 ? `For ${pagesLabel(pagesOf(sheet.section))}` : null}
+          keepsDark={isDark ? keepsDark : null}
+          onLayout={(section, layout) => lay(section, layout, shapesNow())}
+          onPrint={print}
+          onKeepDark={setKeepsDark}
           fixed={
             isFixed
               ? {
@@ -1157,7 +1247,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
                   total: pages.total,
                   sections: sections.length,
                   section: currentSection,
-                  sectionPages: [pages.starts[currentSection] + 1, pages.starts[currentSection] + pages.layouts[currentSection].pages],
+                  sectionPages: pagesOf(currentSection),
                   version: `${shownRaw}/${pages.total}/${palette.canvasBg}` }
               : null
           }
@@ -1200,6 +1290,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
           onClose={() => setFilling(null)}
         />
       )}
+
+      {isPrinting && <PrintPages content={contentRef} palette={isDark && !keepsDark ? getAtmosphericPalette('daylight') : palette} photos={photos} />}
 
       {dial.target && dial.menu && (
         <Dial

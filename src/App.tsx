@@ -9,7 +9,7 @@ import { TopBar } from './components/TopBar';
 import { PageEditor } from './components/PageEditor';
 import { WaterRippleCanvas, FloatingBuoy, DissolvingThought } from './components/WaterRippleCanvas';
 import { MeditationOverlay, MeditationMode } from './components/MeditationOverlay';
-import { getDocumentTitle } from './utils/markdownParser';
+import { NEW_NOTE_TEXT, getDocumentTitle } from './utils/markdownParser';
 import { collectUnused } from './utils/photoStore';
 import { photoIdsIn } from './utils/pictures';
 import { useNote } from './utils/useNote';
@@ -27,7 +27,7 @@ function createBlankDoc(): DocumentData {
   return {
     id: `doc-${Date.now()}`,
     title: 'Untitled Solitude',
-    content: `# Untitled Solitude\n/scrim radial\n/clip HORIZON\n\nBegin your thought here...`,
+    content: `# Untitled Solitude\n/scrim radial\n/clip HORIZON\n\n${NEW_NOTE_TEXT}`,
     updatedAt: Date.now(),
   };
 }
@@ -112,8 +112,11 @@ export default function App() {
   const showNotice = useCallback((text: string) => {
     setNotice(text);
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = window.setTimeout(() => setNotice(null), 1800);
+    // Long ones take longer to read
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), Math.max(1800, text.length * 75));
   }, []);
+
+  const [printRequest, setPrintRequest] = useState(0);
 
   // Mobile frame simulator toggle
   const [isMobileFrame, setIsMobileFrame] = useState(false);
@@ -223,7 +226,7 @@ export default function App() {
 
   const handleExport = (format: 'markdown' | 'txt' | 'print') => {
     if (format === 'print') {
-      window.print();
+      setPrintRequest((count) => count + 1);
       return;
     }
 
@@ -362,6 +365,7 @@ export default function App() {
             onAddRipple={handleAddRipple}
             notice={notice}
             onNotice={showNotice}
+            printRequest={printRequest}
           />
 
           {/* Idle 2:00 - 3:00 Breathing Ellipsis Anchor */}

@@ -51,6 +51,7 @@ interface SpatialCanvasProps {
   onTextChange: (id: string, text: string) => void;
   onDone: (id: string, isGoingOn: boolean) => void;
   onChoosePicture: (id: string) => void;
+  onFillSlot: (section: number) => void; // A picture for a layout that waits for one
   onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
 }
@@ -74,12 +75,12 @@ const GridOverlay: React.FC<{ guide: GridGuide }> = ({ guide }) => (
 
 export const SpatialCanvas: React.FC<SpatialCanvasProps> = (props) => {
   const { parsedDoc, sheet, page, pages, palette, photos, isRawEdit, isMeditationActive } = props;
-  const layer = { parsedDoc, palette, photos };
+  const layer = { parsedDoc, photos };
   const { size, weight, lines, letters } = sheet.body;
   const type = { fontWeight: weight, lineHeight: lines, letterSpacing: `${letters}em` };
 
   const header = (
-    <div className="flex justify-between items-center mb-4 font-mono text-xs opacity-70 hover:opacity-100 transition-opacity">
+    <div data-page-tools className="flex justify-between items-center mb-4 font-mono text-xs opacity-70 hover:opacity-100 transition-opacity">
       <span className="text-[10px] uppercase tracking-wider opacity-60">
         Tap to type · Hold for the dial
       </span>
@@ -131,6 +132,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = (props) => {
             onTextChange={props.onTextChange}
             onDone={props.onDone}
             onChoosePicture={props.onChoosePicture}
+            onFillSlot={props.onFillSlot}
           />
         ) : (
           <>
@@ -154,7 +156,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = (props) => {
               {header}
 
               {parsedDoc.clippedSections.map((clip, i) => (
-                <MaskedText key={i} id={`top:${i}`} clip={clip} palette={palette} backdropSrc={photos.src(parsedDoc.backdropAssets[0]?.url ?? '')} />
+                <MaskedText key={i} id={`top:${i}`} clip={clip} backdropSrc={photos.src(parsedDoc.backdropAssets[0]?.url ?? '')} />
               ))}
 
               {isRawEdit ? (
@@ -182,14 +184,13 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = (props) => {
                   isInside={props.isInside}
                   onTextChange={props.onTextChange}
                   onDone={props.onDone}
-                  palette={palette}
                   backdropSrc={photos.src(parsedDoc.backdropAssets[0]?.url ?? '')}
                   onChoosePicture={props.onChoosePicture}
                 />
               )}
             </main>
 
-            <OverlayLayer {...layer} />
+            <OverlayLayer {...layer} palette={palette} />
           </>
         )}
       </div>

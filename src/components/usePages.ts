@@ -7,6 +7,7 @@ export interface SectionLayout {
   pages: number;
   loose: Record<string, { page: number; rect: Rect }>; // Pictures behind or over the text without a place of their own
   beside: string[]; // Paragraphs with lines beside a picture
+  free?: { y: number; height: number }; // The room above text that stands lower on its first page
 }
 
 export interface Pages {
@@ -16,6 +17,7 @@ export interface Pages {
   layouts: SectionLayout[]; // One per section
   starts: number[]; // The first page of each section
   total: number;
+  lead: 0 | 1; // 1 when the first page is a cover, which stands alone where two pages are shown
   current: number; // The first page in view
   active: number; // The one of those that was touched or gone to last
   setActive: (page: number) => void;
@@ -24,6 +26,10 @@ export interface Pages {
   report: (section: number, layout: SectionLayout) => void;
   /** Turns to a page. */
   goTo: (page: number, isInstant?: boolean) => void;
+  /** Turns forward or back by what is in view. */
+  turn: (by: number) => void;
+  isInView: (page: number) => boolean;
+  hasNext: boolean;
   /** Keeps empty pages for as long as something is dragged, so that no page moves away under the finger. */
   hold: (isHeld: boolean) => void;
 }
@@ -33,6 +39,7 @@ interface PagesOptions {
   sections: number;
   session: number;
   headRoom: number;
+  hasCover: boolean;
 }
 
 const NEW_SECTION: SectionLayout = { pages: 1, loose: {}, beside: [] };
@@ -44,7 +51,7 @@ const isTypingIn = (el: HTMLElement) => {
 };
 
 /** Which pages there are, how large they are shown and which of them is in view. */
-export function usePages(scroller: RefObject<HTMLElement | null>, { isFixed, sections, session, headRoom }: PagesOptions): Pages {
+export function usePages(scroller: RefObject<HTMLElement | null>, { isFixed, sections, session, headRoom, hasCover }: PagesOptions): Pages {
   const [view, setView] = useState({ width: 0, height: 0, inset: 0 });
   const [known, setKnown] = useState<SectionLayout[]>([]);
   const [current, setCurrent] = useState(0);
@@ -93,6 +100,10 @@ export function usePages(scroller: RefObject<HTMLElement | null>, { isFixed, sec
     const whole = fitPages(view.width, view.height, view.inset + headRoom);
     return zoom === null ? whole : zoomPages(whole, zoom, view.width, view.height, view.inset + headRoom);
   }, [view, headRoom, zoom]);
+  const { perView } = fit;
+  const lead = hasCover && perView === 2 ? 1 : 0;
+  const viewOf = (page: number) => Math.floor((page + lead) / perView);
+  const firstIn = (index: number) => Math.max(0, index * perView - lead);
   const layouts = Array.from({ length: sections }, (_, i) => known[i] ?? NEW_SECTION);
   const starts = layouts.map((_, i) => layouts.slice(0, i).reduce((sum, { pages }) => sum + pages, 0));
   const total = layouts.reduce((sum, { pages }) => sum + pages, 0);
@@ -111,11 +122,12 @@ export function usePages(scroller: RefObject<HTMLElement | null>, { isFixed, sec
   const goTo = useCallback(
     (page: number, isInstant = false) => {
       setActive(Math.max(0, page));
-      const left = Math.floor(place.current / fit.perView) * fit.spread;
-      if (isInstant) setCurrent(Math.floor(place.current / fit.perView) * fit.perView);
+      const index = Math.floor((place.current + lead) / fit.perView);
+      const left = index * fit.spread;
+      if (isInstant) setCurrent(Math.max(0, index * fit.perView - lead));
       scroller.current?.scrollTo({ left, behavior: isInstant || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     },
-    [scroller, fit, setActive]
+    [scroller, fit, lead, setActive]
   );
 
   // Another note starts at its first page
@@ -135,10 +147,9 @@ export function usePages(scroller: RefObject<HTMLElement | null>, { isFixed, sec
     const el = scroller.current!;
     // While the screen turns, the browser scrolls before the pages have their new size
     if (!isFixed || el.clientWidth !== view.width) return;
-    const first = Math.max(0, Math.floor((el.scrollLeft + view.width / 2 - fit.side) / fit.spread)) * fit.perView;
-    setCurrent(first);
-    const isInView = place.current >= first && place.current < first + fit.perView;
-    if (!isInView && isOver) setActive(first);
+    const index = Math.max(0, Math.floor((el.scrollLeft + view.width / 2 - fit.side) / fit.spread));
+    setCurrent(firstIn(index));
+    if (viewOf(place.current) !== index && isOver) setActive(firstIn(index));
   });
   useEffect(() => {
     const el = scroller.current!;
@@ -157,7 +168,7 @@ export function usePages(scroller: RefObject<HTMLElement | null>, { isFixed, sec
   }, [scroller]);
 
   const hold = useCallback((next: boolean) => void (isHeld.current = next), []);
-  const shown = Math.max(0, Math.min(current, Math.floor((total - 1) / fit.perView) * fit.perView));
+  const shown = Math.min(current, firstIn(viewOf(total - 1)));
   return {
     view,
     isSideways: isFixed && isSideways(view.width, view.height),
@@ -165,6 +176,7 @@ export function usePages(scroller: RefObject<HTMLElement | null>, { isFixed, sec
     layouts,
     starts,
     total,
+    lead,
     current: shown,
     active: Math.min(total - 1, active),
     setActive,
@@ -172,6 +184,9 @@ export function usePages(scroller: RefObject<HTMLElement | null>, { isFixed, sec
     zoomTo: setZoom,
     report,
     goTo,
+    turn: (by) => goTo(Math.min(total - 1, Math.max(0, firstIn(Math.min(viewOf(total - 1), Math.max(0, viewOf(shown) + by)))))),
+    isInView: (page) => viewOf(page) === viewOf(shown),
+    hasNext: viewOf(shown) < viewOf(total - 1),
     hold,
   };
 }

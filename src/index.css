@@ -242,10 +242,32 @@ body, [contenteditable="true"], textarea, p {
 
 .picture-frame img {
   display: block;
-  width: 100%;
+  width: calc(100% + var(--cut-left, 0px) + var(--cut-right, 0px));
   max-width: none;
+  margin-left: calc(-1 * var(--cut-left, 0px));
   pointer-events: none;
 }
+
+/* The paper rises over a picture, so that words on it can be read in every theme */
+.picture-scrim {
+  --words: 40%;
+  --veil: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--page) 97%, transparent) calc(var(--words) * 0.5),
+    color-mix(in srgb, var(--page) 90%, transparent) calc(var(--words) * 0.78),
+    color-mix(in srgb, var(--page) 74%, transparent) var(--words),
+    color-mix(in srgb, var(--page) 38%, transparent) calc(var(--words) + 60px),
+    color-mix(in srgb, var(--page) 11%, transparent) calc(var(--words) + 125px),
+    transparent calc(var(--words) + 190px)
+  );
+  position: absolute;
+  inset: 0;
+  background: var(--veil);
+  pointer-events: none;
+}
+
+.picture-scrim[data-scrim="top"] { transform: scaleY(-1); }
+.picture-scrim[data-scrim="radial"] { background: radial-gradient(ellipse at 50% 45%, transparent 20%, var(--page) 95%); }
 
 .picture-line {
   position: absolute;
@@ -500,6 +522,103 @@ body, [contenteditable="true"], textarea, p {
 
 .page-depth > div { max-width: none; padding: 0; }
 .page-depth h1 { font-size: 60px; line-height: 1; }
+
+/* On a cover, the words at the top are the name of the magazine */
+.page-block .mote-mask[data-role="masthead"] { margin-block: -6px 0; }
+
+[data-role="masthead"] .mask-words {
+  font-size: min(118px, calc(100cqw / (var(--mask-letters) * 0.76)));
+  line-height: 1;
+  letter-spacing: 0.04em;
+  margin-right: -0.04em;
+}
+
+.page-section[data-over] .page-head::before {
+  content: '';
+  position: absolute;
+  inset: -48px 0 auto;
+  height: 260px;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--page) 88%, transparent) 30%, color-mix(in srgb, var(--page) 45%, transparent) 60%, transparent);
+  pointer-events: none;
+}
+
+/* On other pages with a layout they stand small above the headline, which is the large one there */
+.page-block .mote-mask[data-role="kicker"] {
+  margin-block: 0 10px;
+  text-align: left;
+}
+
+[data-role="kicker"] .mask-words {
+  font: 600 13px/1.4 Newsreader, Georgia, serif;
+  letter-spacing: 0.22em;
+}
+
+[data-role="kicker"] .mask-card { padding: 5px 12px; border-radius: 3px; box-shadow: none; }
+[data-role="kicker"] .mask-card .mask-words { font-size: 12px; }
+
+.page-folio {
+  position: absolute;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  font: 400 13px/20px Newsreader, Georgia, serif;
+  letter-spacing: 0.02em;
+  color: var(--swatch-muted);
+  pointer-events: none;
+}
+
+.page-folio[data-folio="right"] { flex-direction: row-reverse; }
+.folio-number { font-weight: 500; font-variant-numeric: oldstyle-nums; font-size: 15px; color: var(--swatch-ink); }
+
+.folio-title {
+  overflow: hidden;
+  font-style: italic;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The title alone keeps to the inner side */
+.folio-title:only-child { margin-left: auto; }
+
+/* A layout waits for a picture here. It is only on the screen */
+.page-slot {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.page-slot[data-slot="frame"] {
+  border: calc(1.5px / var(--scale)) dashed color-mix(in srgb, var(--swatch-muted) 60%, transparent);
+  border-radius: calc(6px / var(--scale));
+}
+
+.page-slot[data-slot="line"] { justify-content: flex-end; }
+
+.page-slot button {
+  position: relative;
+  padding: 0 calc(16px / var(--scale));
+  border-radius: 100px;
+  background: var(--hub);
+  color: var(--hub-ink);
+  font: 500 calc(14px / var(--scale))/1 'Plus Jakarta Sans', system-ui, sans-serif;
+  height: calc(40px / var(--scale));
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.page-slot[data-slot="line"] button { height: calc(28px / var(--scale)); padding: 0 calc(12px / var(--scale)); font-size: calc(12.5px / var(--scale)); }
+
+/* As large as a thumb needs */
+.page-slot button::before {
+  content: '';
+  position: absolute;
+  inset: calc((100% - 48px / var(--scale)) / 2) 0;
+}
 
 /* Lines, handles and what can be hit are as large on the screen on pages of every size */
 .pages-strip .picture-box::before {
@@ -1067,6 +1186,8 @@ body, [contenteditable="true"], textarea, p {
   cursor: pointer;
 }
 
+.page-actions[data-main] { padding-top: 0; }
+
 .page-actions button:disabled { opacity: 0.4; cursor: default; }
 
 .sheet-choices { padding: 4px 12px 14px; }
@@ -1092,6 +1213,55 @@ body, [contenteditable="true"], textarea, p {
   background: var(--hub);
   color: var(--hub-ink);
 }
+
+/* Three small pages side by side, so that all five are within reach of the thumb */
+.layout-note {
+  padding: 0 12px 10px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--control-muted);
+}
+
+.layout-choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 0 4px 6px;
+}
+
+.layout-choices button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 4px 8px;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.layout-choices button:active { background: var(--control); }
+
+.layout-choices svg[aria-hidden] {
+  display: block;
+  width: min(88px, 24vw);
+  border-radius: 3px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--rule), 0 4px 12px rgba(50, 30, 10, 0.16);
+}
+
+.layout-choices [aria-checked="true"] { color: var(--accent); font-weight: 700; }
+.layout-choices [aria-checked="true"] svg { box-shadow: 0 0 0 3px var(--accent); }
+
+.mini-title { fill: var(--control-ink); }
+.mini-text { fill: var(--control-muted); opacity: 0.55; }
+.mini-sky { fill: var(--swatch-sky); }
+.mini-sun { fill: var(--swatch-sand); }
+.mini-hill { fill: var(--swatch-sage); }
+.mini-tint { fill: var(--swatch-sand); opacity: 0.55; }
+.mini-paper { stop-color: var(--paper); }
+.mini-clear { stop-color: var(--paper); stop-opacity: 0; }
 
 /* The fill panel stands on the bottom bar, so Undo stays within reach */
 [data-filling] main { padding-bottom: 460px; }
@@ -1369,6 +1539,66 @@ body, [contenteditable="true"], textarea, p {
 :is(.mote-bar, .text-actions, .sheet, .fill-panel) button:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: -3px;
+}
+
+/* -------------------------------------------------------------------------------- On paper */
+
+/* Copies of the pages, only there while they are printed. They are laid out, so that their pictures load */
+.print-pages {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  font-family: Newsreader, Georgia, serif;
+}
+
+.print-page {
+  position: relative;
+  width: 528px;
+  height: 792px;
+  margin: 0 auto; /* On larger paper than asked for */
+  overflow: hidden;
+  break-after: page;
+  break-inside: avoid;
+}
+
+.print-page:last-child { break-after: auto; }
+.print-page .paper { border-radius: 0; }
+
+.print-pages .mote-text {
+  opacity: 1;
+  transform: none !important;
+}
+
+/* An empty frame keeps its room, or the lines around it would move */
+.print-pages .picture-frame[data-missing] { visibility: hidden; }
+
+.print-scroll main {
+  max-width: none;
+  padding: 0;
+}
+
+@media print {
+  html,
+  body {
+    height: auto;
+    overflow: visible !important;
+    background: none !important;
+  }
+
+  [data-printing] #root { display: none; }
+
+  .print-pages {
+    position: static;
+    overflow: visible;
+    visibility: visible;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-pages[data-theme="night"]:has(.print-scroll) { background: var(--page); }
 }
 
 @keyframes fade-in {
