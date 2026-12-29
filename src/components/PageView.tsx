@@ -6,17 +6,17 @@
  * Only draws. Gestures and changes to the note live in PageEditor.
  */
 
-import React, { useLayoutEffect } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { parseTextLine } from '../utils/directives';
 import { boxFill } from '../utils/fills';
 import { coversFolio, foliosFor, noteTitle } from '../utils/folios';
-import { needsPicture } from '../utils/layouts';
+import { layoutOf, needsPicture } from '../utils/layouts';
 import { ParsedDocument, readMask } from '../utils/markdownParser';
 import { Block, Section } from '../utils/noteModel';
-import { Obstacle, PAGE, PAGE_GRID, pageRect } from '../utils/pageFlow';
+import { CAPTION_GAP, Obstacle, PAGE, PAGE_GRID, STEP, pageRect } from '../utils/pageFlow';
 import { Rect } from '../utils/pageGrid';
 import { readPage } from '../utils/pictureMenus';
 import { Picture, readPicture } from '../utils/pictures';
-import { plainText } from '../utils/richText';
 import { SolarPalette } from '../utils/solarMath';
 import { StyleSheet, resolveText } from '../utils/styles';
 import { Photos } from '../utils/usePhotos';
@@ -55,7 +55,7 @@ interface PageViewProps {
 const BAR = 56;
 const BELOW = 12;
 const TRIM = 5; // Taken off the paper at its outer edges on the screen, so that pages stand apart
-const SHORT_START = 110; // Characters. A first paragraph with fewer has no lines for a drop cap to stand beside
+const CAPTION_ROOM = 24; // Less than this below a picture is no place for its caption
 const LEAST_SLOT = 130;
 const STILL = { dx: 0, dy: 0, trackingBoost: 0 };
 
@@ -83,6 +83,8 @@ export const PageView: React.FC<PageViewProps> = (props) => {
 
   // --------------------------------------------------------------------------------- Pictures
 
+  const [tallness, setTallness] = useState<Record<string, number>>({}); // Of the captions below pictures
+  const captionsRef = useRef<Record<string, HTMLElement | null>>({});
   const pictures: Placed[] = sections.flatMap(({ blocks: own }, section) =>
     own.flatMap((block) => (block.kind === 'picture' ? [{ block, picture: readPicture(block.text)!, section }] : []))
   );
@@ -94,7 +96,33 @@ export const PageView: React.FC<PageViewProps> = (props) => {
   };
   const inText = placed.filter(({ picture }) => picture.layer === 'text');
   const outlineOf = useOutlines(inText.filter(({ picture }) => picture.wrap === 'outline').map(framed));
-  const obstaclesOf = (section: number): Obstacle[] =>
+  /** In a layout, a caption right after a picture that has a place stands below it, or above it at the bottom of the page. */
+  const captions = sections.flatMap(({ attrs, blocks: own }, section) =>
+    !layoutOf(attrs)
+      ? []
+      : inText.flatMap((item) => {
+          const block = item.section === section ? own[own.indexOf(item.block) + 1] : undefined;
+          if (block?.kind !== 'text' || parseTextLine(block.attrsLine).style !== 'caption') return [];
+          const { x, y, width, height } = pageRect(placeOf(item.picture), item.picture.bleed);
+          const [left, right] = [Math.max(x, PAGE.side), Math.min(x + width, PAGE.width - PAGE.side)];
+          const isAbove = y + height > PAGE.height - PAGE.bottom - CAPTION_ROOM;
+          const tall = tallness[block.id] ?? 0;
+          const rect = { x: left, y: isAbove ? y - CAPTION_GAP - tall : y + height + CAPTION_GAP, width: right - left, height: tall };
+          return [{ item, block, section, isAbove, rect }];
+        })
+  );
+  const captionObstacles = (of: number): Obstacle[] =>
+    captions
+      .filter(({ section, rect }) => section === of && rect.height > 0)
+      .map(({ item: { picture }, rect }) => ({ page: picture.page! - 1, rect, wrap: picture.wrap === 'jump' ? 'jump' : 'box', isAtTop: picture.bleed && picture.row === 1 && picture.span === 6 }));
+  // Its lines are known once it is drawn
+  useLayoutEffect(() => {
+    const next = Object.fromEntries(captions.map(({ block }) => [block.id, Math.ceil((captionsRef.current[block.id]?.offsetHeight ?? 0) / STEP) * STEP]));
+    if (JSON.stringify(next) !== JSON.stringify(tallness)) setTallness(next);
+  });
+
+  const obstaclesOf = (section: number): Obstacle[] => [...captionObstacles(section), ...picturesInText(section)];
+  const picturesInText = (section: number): Obstacle[] =>
     inText
       .filter((item) => item.section === section)
       .map((item) => ({
@@ -121,6 +149,11 @@ export const PageView: React.FC<PageViewProps> = (props) => {
     return room && PAGE.height - room.y - room.height;
   };
 
+  const hasCaption = (section: number, block: Block) => {
+    const next = sections[section].blocks[sections[section].blocks.indexOf(block) + 1];
+    return layoutOf(sections[section].attrs) !== null && next?.kind === 'text' && parseTextLine(next.attrsLine).style === 'caption';
+  };
+
   const drawPicture = ({ block, picture, section }: Placed, paper: PaperRect | 'column') => (
     <PictureBlock
       key={block.id}
@@ -130,6 +163,7 @@ export const PageView: React.FC<PageViewProps> = (props) => {
       hasTextBelow={false}
       usedRows={0}
       paper={paper}
+      hasCaption={paper === 'column' && hasCaption(section, block)}
       words={picture.scrim === 'bottom' ? wordsOver(section) : undefined}
       pageSide={0}
       isSelected={block.id === selectedId}
@@ -161,19 +195,23 @@ export const PageView: React.FC<PageViewProps> = (props) => {
     (page) => free.some((item) => item.page === page && item.item.picture.layer !== 'over' && coversFolio(item.rect))
   );
 
-  /** Where a layout waits for a picture: in the free room above the text, or else in the margin. It is never saved or printed. */
+  /** Where a layout waits for a picture: in the free room of the page, or else at its lower edge, near the thumb. It is never saved or printed. */
   const slots = sections.flatMap(({ attrs, blocks: own }, section) => {
     if (!needsPicture(attrs, own)) return [];
-    const { free: room } = layouts[section];
+    const { free, low } = layouts[section];
+    const isAbove = looks[section].text === 'bottom';
+    const room = isAbove ? free : low;
     const isFrame = room !== undefined && room.height >= LEAST_SLOT;
-    return [{ section, isFrame, rect: isFrame ? { x: PAGE.side, y: room.y, width: PAGE_GRID.width, height: room.height - 24 } : { x: PAGE.side, y: 4, width: PAGE_GRID.width, height: PAGE.top - 8 } }];
+    const edge = PAGE.height + (low && low.height >= PAGE.row ? -8 : 8); // Over the edge only where the text ends at the last line
+    const [y, end] = !isFrame ? [PAGE.height - PAGE.bottom, edge] : isAbove ? [room.y, room.y + room.height - 24] : [room.y + 24, room.y + room.height];
+    return [{ section, isFrame, rect: { x: PAGE.side, y, width: PAGE_GRID.width, height: end - y } }];
   });
 
   // ------------------------------------------------------------------------------------- Text
 
   const backdropSrc = photos.src(parsedDoc.backdropAssets[0]?.url ?? '');
   const lastId = blocks[blocks.length - 1]?.id;
-  const noteStart = blocks.find((block) => block.kind === 'text' && hasDropCap(blocks, block, { ...resolveText(sheetOf(block), block.attrsLine), dropCap: null }));
+  const noteStart = blocks.find((block) => block.kind === 'text' && hasDropCap(blocks, block, { ...resolveText(sheetOf(block), block.attrsLine), dropCap: null }, firstLayout !== null));
 
   const drawBlock = (section: number) => (block: Block, flow: FlowText) => {
     if (block.kind === 'mask') {
@@ -203,9 +241,6 @@ export const PageView: React.FC<PageViewProps> = (props) => {
       />
     );
   };
-
-  // One line of text beside a large letter looks like a mistake, so a page with a layout has none then
-  const capBlock = noteStart && firstLayout && plainText(noteStart.text).length < SHORT_START && resolveText(sheetOf(noteStart), noteStart.attrsLine).dropCap === null ? undefined : noteStart;
 
   const maskRole: MaskRole | undefined =
     firstLayout === 'cover' ? { kind: 'masthead', color: 'var(--swatch-ink)' } : firstLayout ? { kind: 'kicker', color: 'var(--swatch-bronze)' } : undefined;
@@ -290,14 +325,14 @@ export const PageView: React.FC<PageViewProps> = (props) => {
             layout={looks[section].layout}
             isOverPicture={isOverPicture(section)}
             text={looks[section].text}
-            blocks={own.filter((block) => !placed.some((item) => item.block.id === block.id))}
+            blocks={own.filter((block) => ![...placed.map((item) => item.block), ...captions.map((caption) => caption.block)].includes(block))}
             columns={looks[section].columns}
             start={starts[section]}
             pages={layouts[section].pages}
             placed={placed.filter((item) => item.section === section).map(({ picture }) => ({ page: picture.page! - 1 }))}
             obstacles={obstaclesOf(section)}
             sheetOf={sheetOf}
-            dropCapId={capBlock?.id ?? null}
+            dropCapId={noteStart?.id ?? null}
             top={section === 0 ? topLayers : null}
             onLayout={pages.report}
           >
@@ -306,6 +341,20 @@ export const PageView: React.FC<PageViewProps> = (props) => {
         ))}
 
         {free.map(({ item, page, rect }) => drawPicture(item, onStrip(page, rect)))}
+
+        {captions.map(({ block, section, item, isAbove, rect }) => (
+          <div
+            key={block.id}
+            data-caption={item.block.id}
+            ref={(el) => {
+              captionsRef.current[block.id] = el;
+            }}
+            className="page-flow page-caption"
+            style={{ left: (starts[section] + item.picture.page! - 1) * PAGE.width + rect.x, width: rect.width, ...(isAbove ? { bottom: PAGE.height - rect.y - rect.height } : { top: rect.y }) }}
+          >
+            {drawBlock(section)(block, { isIndented: false, spaceBelow: 0, capWidth: null })}
+          </div>
+        ))}
 
         {slots.map(({ section, isFrame, rect }) => (
           <div key={section} data-slot={isFrame ? 'frame' : 'line'} className="page-slot" style={{ left: starts[section] * PAGE.width + rect.x, top: rect.y, width: rect.width, height: rect.height }}>

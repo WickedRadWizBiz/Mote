@@ -15,8 +15,12 @@ import {
   patchMaskLine,
   patchPictureLine,
   patchTextLine,
+  pictureAttrs,
+  writePictureAttrs,
+  writeTextAttrs,
 } from './directives';
 import { getHeadingLevel } from './inlineMarkdown';
+import { readMark } from './layoutMarks';
 import { parseMoteMarkdown, splitProseSource } from './markdownParser';
 import { readPicture } from './pictures';
 import { RangePatch, copyRange, joinRich, patchRange, plainText, removeRange } from './richText';
@@ -52,7 +56,10 @@ export type NoteOp =
   | { type: 'addSection'; after: number; attrs: string }
   | { type: 'joinSection'; section: number }
   // A page break right before a block. The note must have a /page line already
-  | { type: 'breakSection'; beforeId: string; attrs: string };
+  | { type: 'breakSection'; beforeId: string; attrs: string }
+  // Attributes exactly as written. null takes the line or the attributes away
+  | { type: 'blockRaw'; id: string; raw: string | null }
+  | { type: 'pageRaw'; section: number; raw: string | null };
 
 let idCount = 0;
 const newId = () => `b${++idCount}`;
@@ -89,6 +96,9 @@ export function parseNote(raw: string, prev?: Note): Note {
   const note = splitNote(raw);
   return { ...note, blocks: reconcile(prev?.blocks ?? [], note.blocks) };
 }
+
+/** Whether two notes have the same paragraphs, with the same looks. */
+export const sameBlocks = (a: Note, b: Note) => a.blocks.length === b.blocks.length && a.blocks.every((block, i) => block.kind === b.blocks[i].kind && blockSource(block) === blockSource(b.blocks[i]));
 
 const sameBlock = (a: Block, b: Block) => a.kind === b.kind && a.text === b.text;
 
@@ -132,7 +142,7 @@ function updateBlock(note: Note, id: string, update: (block: Block) => Block): N
 }
 
 function patchBlock(note: Note, id: string, patch: AttrPatch, style?: StyleName): Note {
-  const changed = updateBlock(note, id, (block) => {
+  return changeLook(note, id, (block) => {
     if (block.kind === 'picture') return { ...block, text: patchPictureLine(block.text, patch) };
     if (block.kind === 'mask') return { ...block, text: patchMaskLine(block.text, patch) };
     let attrsLine = patchTextLine(block.attrsLine, patch, style);
@@ -141,6 +151,35 @@ function patchBlock(note: Note, id: string, patch: AttrPatch, style?: StyleName)
     if (look.style === 'body' && look.attrs.size === 1 && !getHeadingLevel(block.text)) attrsLine = '';
     return { ...block, attrsLine };
   });
+}
+
+/** The attributes of a block as written, or null when it has none. */
+export const blockAttrs = ({ kind, text, attrsLine }: Block): string | null => (kind === 'picture' ? pictureAttrs(text) : attrsLine ? parseTextLine(attrsLine).raw : null);
+
+/** Unlike a new look, this may turn a title or a backdrop back into a line that is no block. */
+function writeBlock(note: Note, id: string, raw: string | null): Note {
+  const index = indexOf(note, id);
+  const [before, block] = note.blocks.slice(Math.max(0, index - 1), index + 1);
+  const isApart = !block || before.kind !== 'text' || [before, block].some(({ text }) => getHeadingLevel(text) > 0) || /\n[ \t]*\n/.test(note.gaps[index]) || note.gaps[index].split('\n').some(isPageLine);
+  const changed = updateBlock(note, id, (one) => {
+    if (one.kind === 'picture') return { ...one, text: writePictureAttrs(one.text, raw) };
+    return { ...one, attrsLine: writeTextAttrs(one.attrsLine, raw ?? '') || (isApart ? '' : '/text body\n') };
+  });
+  return keepIndent(note, changed, index);
+}
+
+/** Spaces before a paragraph stay right before it when a /text line comes or goes. */
+function keepIndent(from: Note, to: Note, index: number): Note {
+  const [old, now] = [from.blocks[index]?.attrsLine, to.blocks[index]?.attrsLine];
+  if (old === undefined || !old === !now) return to;
+  const indent = (old || to.gaps[index]).match(/(?:^|\n)([ \t]*)$/)?.[1];
+  if (!indent) return to;
+  const gap = old ? to.gaps[index] + indent : to.gaps[index].slice(0, -indent.length);
+  return { blocks: to.blocks.map((block, i) => (i === index && now ? { ...block, attrsLine: now + indent } : block)), gaps: to.gaps.map((text, i) => (i === index ? gap : text)) };
+}
+
+function changeLook(note: Note, id: string, change: (block: Block) => Block): Note {
+  const changed = keepIndent(note, updateBlock(note, id, change), indexOf(note, id));
   // The /text line may have been all that kept this paragraph apart from the one above
   const paragraphs = (n: Note) => splitNote(joinNote(n)).blocks.length;
   if (paragraphs(changed) >= paragraphs(note)) return changed;
@@ -172,6 +211,15 @@ function patchPageLine(note: Note, section: number, patch: AttrPatch): Note {
   const changed = patchLayout(note, spots[section], '/page', patch);
   if (spots.length < 2 || findLines(changed, isPageLine).length === spots.length) return changed;
   return patchLayout(note, spots[section], '/page', { ...patch, columns: '1' });
+}
+
+/** The line of the first section can go when it is the only one. */
+function writePageLine(note: Note, section: number, raw: string | null): Note {
+  const spot = findLines(note, isPageLine)[section];
+  if (!spot) return note;
+  const lines = note.gaps[spot.gap].split('\n');
+  lines.splice(spot.line, 1, ...(raw === null ? [] : [lines[spot.line].replace(/^(\s*\/page\s+).*$/, (_, before) => before + raw)]));
+  return { ...note, gaps: note.gaps.map((text, i) => (i === spot.gap ? lines.join('\n') : text)) };
 }
 
 function patchLayout(note: Note, spot: LineSpot | undefined, head: string, patch: AttrPatch): Note {
@@ -264,15 +312,33 @@ function breakSection(from: Note, beforeId: string, attrs: string): Note {
   const index = indexOf(from, beforeId);
   const first = findLines(from, isPageLine)[0];
   if (index === -1 || !first) return from;
-  let note = from;
-  if (first.gap > index) {
-    const lines = from.gaps[first.gap].split('\n');
-    const [line] = lines.splice(first.line, 1);
-    note = { ...from, gaps: from.gaps.map((gap, i) => (i === 0 ? `${line}\n` : '') + (i === first.gap ? lines.join('\n') : gap)) };
-  }
+  const note = first.gap > index ? raisePage(from) : from;
   const { above, below } = cutNote(note, index);
-  const lead = !above || above.endsWith('\n\n') ? '' : above.endsWith('\n') ? '\n' : '\n\n';
-  return parseNote(`${above}${lead}/page ${attrs}\n\n${below}`, note);
+  const [, lines, indent] = above.match(/^(|[^]*\n)([ \t]+)$/) ?? ['', above, '']; // Spaces belong to the paragraph after them
+  const lead = !lines || lines.endsWith('\n\n') ? '' : lines.endsWith('\n') ? '\n' : '\n\n';
+  return parseNote(`${lines}${lead}/page ${attrs}\n\n${indent}${below}`, note);
+}
+
+/**
+ * Writes the lines of a gap that a /page line was taken out of. With no blank lines around it, that line was all that kept the
+ * paragraphs above and below apart.
+ */
+function withoutPageLine(note: Note, at: number, lines: string[]): Note {
+  const write = (gap: string): Note => ({ ...note, gaps: note.gaps.map((text, i) => (i === at ? gap : text)) });
+  const rest = write(lines.join('\n'));
+  // A /text line would do so, too, but may go later
+  const isApart = at === 0 || at === note.blocks.length || /\n[ \t]*\n/.test(rest.gaps[at]);
+  return isApart && sameBlocks(parseNote(joinNote(rest)), parseNote(joinNote(note))) ? rest : write(`\n\n${lines.join('\n').replace(/^\n+/, '')}`);
+}
+
+/** Puts the first /page line at the very top, as it speaks for the whole note. */
+export function raisePage(note: Note): Note {
+  const [first] = findLines(note, isPageLine);
+  if (!first || first.gap === 0) return note;
+  const lines = note.gaps[first.gap].split('\n');
+  const [line] = lines.splice(first.line, 1);
+  const rest = withoutPageLine(note, first.gap, lines);
+  return { ...rest, gaps: rest.gaps.map((gap, i) => (i === 0 ? `${line}\n${gap}` : gap)) };
 }
 
 /** Takes the page break away, so that the text goes on where the section before it ends. */
@@ -280,9 +346,10 @@ function joinSection(note: Note, section: number): Note {
   const spot = findLines(note, isPageLine)[section];
   if (section < 1 || !spot) return note;
   const lines = note.gaps[spot.gap].split('\n');
-  const isBetweenBlanks = lines[spot.line - 1] === '' && lines[spot.line + 1] === '';
-  lines.splice(spot.line, isBetweenBlanks ? 2 : 1);
-  return parseNote(joinNote({ ...note, gaps: note.gaps.map((gap, i) => (i === spot.gap ? lines.join('\n') : gap)) }), note);
+  // What follows the last line break of a gap is no blank line, but the start of the paragraph
+  const hasBlankBelow = lines[spot.line + 1] === '' && (spot.line + 2 < lines.length || spot.gap === note.blocks.length);
+  lines.splice(spot.line, lines[spot.line - 1] === '' && hasBlankBelow ? 2 : 1);
+  return parseNote(joinNote(withoutPageLine(note, spot.gap, lines)), note);
 }
 
 /** A picture that stands beside, behind or over the paragraph after it, and is placed from its top. */
@@ -372,6 +439,10 @@ export function applyOp(note: Note, op: NoteOp): Note {
       return joinSection(note, op.section);
     case 'breakSection':
       return breakSection(note, op.beforeId, op.attrs);
+    case 'blockRaw':
+      return writeBlock(note, op.id, op.raw);
+    case 'pageRaw':
+      return writePageLine(note, op.section, op.raw);
     case 'remove':
       return removeBlock(note, op.id);
     case 'split':
@@ -394,8 +465,9 @@ function splitText(note: Note, id: string, at: number): Note {
   if (block?.kind !== 'text') return note;
   const length = plainText(block.text).length;
   const { style } = parseTextLine(block.attrsLine);
-  // A headline or byline is followed by plain text, and a drop cap starts one paragraph only
-  const attrsLine = !block.attrsLine || style === 'headline' || style === 'byline' ? '' : patchTextLine(block.attrsLine, { dropcap: null });
+  // What stands out is followed by plain text, and a drop cap starts one paragraph only
+  const isOver = style === 'headline' || style === 'byline' || (at >= length && style !== null && style !== 'body');
+  const attrsLine = !block.attrsLine || isOver ? '' : patchTextLine(block.attrsLine, { dropcap: null });
   const put = (parts: Block[]): Note => ({
     blocks: [...note.blocks.slice(0, index), ...parts, ...note.blocks.slice(index + 1)],
     gaps: [...note.gaps.slice(0, index + 1), '\n\n', ...note.gaps.slice(index + 1)],
@@ -428,7 +500,7 @@ function joinText(note: Note, id: string): Note {
 
 /**
  * Reads the note again after typing in one block. If that made several paragraphs, the new ones take
- * over its look, except that a headline or byline is followed by plain text.
+ * over its look, except that a headline or byline is followed by plain text, and so is what a layout styled.
  */
 export function settleNote(from: Note, id: string, isTyping?: boolean): Note {
   // A paragraph that was just started is not in the source yet, and the note is read once typing is over
@@ -444,9 +516,9 @@ export function settleNote(from: Note, id: string, isTyping?: boolean): Note {
   if (!block.text.trim()) return parseNote(joinNote(updateBlock(note, id, (b) => ({ ...b, attrsLine: '' }))), note);
 
   const next = parseNote(joinNote(note), note);
-  const { style } = parseTextLine(block.attrsLine);
+  const { style, raw } = parseTextLine(block.attrsLine);
   const extra = next.blocks.length - note.blocks.length;
-  if (extra <= 0 || style === 'headline' || style === 'byline') return next;
+  if (extra <= 0 || style === 'headline' || style === 'byline' || (style !== 'body' && readMark(raw) !== null)) return next;
 
   const first = indexOf(note, id);
   const attrsLine = patchTextLine(block.attrsLine, { dropcap: null }); // A drop cap starts one paragraph only

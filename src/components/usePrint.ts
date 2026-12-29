@@ -4,6 +4,8 @@ import { flushSync } from 'react-dom';
 const PICTURES_MS = 6000; // Then it prints without those that did not come
 const ANSWER_MS = 1200; // A browser that prints says so before that
 const SLOW_MS = 500;
+const SETTLE_MS = 1000; // Some browsers lay the pages out more than once
+const FORGOTTEN_MS = 5 * 60_000;
 
 const EMBEDDED = "This preview can't save a PDF. Open Mote in its own browser tab, then choose Save as PDF again";
 const NO_PRINTER = "This browser can't save a PDF. Open Mote in Chrome or Safari, then choose Save as PDF again";
@@ -55,6 +57,7 @@ export function usePrint(options: PrintOptions): { isPrinting: boolean; print: (
   const isOn = useRef(false);
   const isAsked = useRef(false);
   const isAnswered = useRef(false);
+  const isFresh = useRef(false); // The pages on paper are the ones that were just asked for
   const tabTitle = useRef('');
 
   const start = useEffectEvent(() => {
@@ -64,34 +67,64 @@ export function usePrint(options: PrintOptions): { isPrinting: boolean; print: (
     if (options.title) document.title = options.title;
     options.onStart();
   });
-  const show = () => flushSync(() => setIsPrinting(true));
+  /** Puts the pages as they are now on paper. */
+  const show = () => {
+    flushSync(() => setIsPrinting(false));
+    flushSync(() => setIsPrinting(true));
+  };
   const end = useEffectEvent(() => {
     if (!isOn.current) return;
     isOn.current = false;
+    isFresh.current = false;
     document.title = tabTitle.current;
     setIsPrinting(false);
     options.onEnd();
   });
 
   useEffect(() => {
+    let settling = 0;
     const before = () => {
       isAnswered.current = true;
-      if (isOn.current && !isAsked.current) return;
+      clearTimeout(settling);
+      const isShown = isAsked.current || isFresh.current;
+      isFresh.current = false;
+      if (isOn.current && isShown) return;
       start();
       show();
     };
     const after = () => end();
-    // Phones that never say when printing is over
-    const touch = () => isAnswered.current && end();
+    // Phones that never say when printing is over come back to the page some other way
+    const back = () => isAnswered.current && end();
+    const seen = () => document.visibilityState === 'visible' && back();
+    const paper = window.matchMedia('print');
+    const leave = () => {
+      clearTimeout(settling);
+      if (!paper.matches) settling = window.setTimeout(back, SETTLE_MS);
+    };
     window.addEventListener('beforeprint', before);
     window.addEventListener('afterprint', after);
-    window.addEventListener('pointerdown', touch, true);
+    window.addEventListener('pointerdown', back, true);
+    window.addEventListener('keydown', back, true);
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', seen);
+    paper.addEventListener('change', leave);
     return () => {
+      clearTimeout(settling);
       window.removeEventListener('beforeprint', before);
       window.removeEventListener('afterprint', after);
-      window.removeEventListener('pointerdown', touch, true);
+      window.removeEventListener('pointerdown', back, true);
+      window.removeEventListener('keydown', back, true);
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', seen);
+      paper.removeEventListener('change', leave);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isPrinting) return;
+    const timer = setTimeout(() => end(), FORGOTTEN_MS);
+    return () => clearTimeout(timer);
+  }, [isPrinting]);
 
   const printNow = async () => {
     if (isOn.current) return;
@@ -107,6 +140,7 @@ export function usePrint(options: PrintOptions): { isPrinting: boolean; print: (
     clearTimeout(slow);
     await nextFrame();
     show();
+    isFresh.current = true;
     isAsked.current = false;
 
     // The print dialog takes the focus or hides the page, also where there is no event for it

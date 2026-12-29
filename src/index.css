@@ -478,6 +478,9 @@ body, [contenteditable="true"], textarea, p {
 
 .page-flow .md-heading { text-indent: 0; }
 
+/* Drawn with its picture, not in the columns */
+.page-caption { position: absolute; }
+
 /* The letter hangs in room that the margins of its lines leave free, see SectionFlow */
 .page-cap::first-letter {
   -webkit-initial-letter: 3;
@@ -586,17 +589,17 @@ body, [contenteditable="true"], textarea, p {
   position: absolute;
   z-index: 3;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
   pointer-events: none;
 }
 
+/* The button is low in it, where a thumb is */
 .page-slot[data-slot="frame"] {
+  padding-bottom: calc(14px / var(--scale));
   border: calc(1.5px / var(--scale)) dashed color-mix(in srgb, var(--swatch-muted) 60%, transparent);
   border-radius: calc(6px / var(--scale));
 }
-
-.page-slot[data-slot="line"] { justify-content: flex-end; }
 
 .page-slot button {
   position: relative;
@@ -605,13 +608,11 @@ body, [contenteditable="true"], textarea, p {
   background: var(--hub);
   color: var(--hub-ink);
   font: 500 calc(14px / var(--scale))/1 'Plus Jakarta Sans', system-ui, sans-serif;
-  height: calc(40px / var(--scale));
+  height: calc(44px / var(--scale));
   white-space: nowrap;
   pointer-events: auto;
   cursor: pointer;
 }
-
-.page-slot[data-slot="line"] button { height: calc(28px / var(--scale)); padding: 0 calc(12px / var(--scale)); font-size: calc(12.5px / var(--scale)); }
 
 /* As large as a thumb needs */
 .page-slot button::before {
@@ -1188,6 +1189,18 @@ body, [contenteditable="true"], textarea, p {
 
 .page-actions[data-main] { padding-top: 0; }
 
+/* On a phone held sideways, what is used most comes first */
+@media (max-height: 500px) {
+  .sheet:has(> .page-actions[data-main]) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sheet > * { flex: none; }
+  .sheet > .sheet-head { order: -2; }
+  .sheet > .page-actions[data-main] { order: -1; }
+}
+
 .page-actions button:disabled { opacity: 0.4; cursor: default; }
 
 .sheet-choices { padding: 4px 12px 14px; }
@@ -1579,6 +1592,11 @@ body, [contenteditable="true"], textarea, p {
   max-width: none;
   padding: 0;
 }
+
+/* A picture that is cut by the end of a sheet goes on to the next one as a whole */
+.print-scroll :is(.picture, .picture-box) { break-inside: avoid; }
+.print-scroll .picture-frame,
+.print-scroll .picture-frame img { max-height: 220mm; }
 
 @media print {
   html,

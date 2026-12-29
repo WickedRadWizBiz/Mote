@@ -9,7 +9,7 @@ import { DialCommand, capital, dragSpacing, setTextFills, shiftAlign, spacingFor
 import { patchPictureLine } from '../utils/directives';
 import { readParagraphText, rewriteParagraph, sourceOffset, textOffset, textRange, visibleOffset, visibleRange } from '../utils/editableText';
 import { hasCover, noteTitle } from '../utils/folios';
-import { LayoutName, Shapes, applyLayout, layoutLabel, layoutOf } from '../utils/layouts';
+import { LayoutName, Shapes, applyLayout, layoutLabel, layoutOf, needsPicture } from '../utils/layouts';
 import { vibrate } from '../utils/haptics';
 import { copyWords, readWords } from '../utils/clipboard';
 import { parseMoteMarkdown } from '../utils/markdownParser';
@@ -100,6 +100,9 @@ interface PageEditorProps {
 }
 
 const isBeside = (picture: Picture) => picture.layer === 'text' && picture.wrap !== 'jump';
+
+const SHAPES_MS = 500;
+const LEAST_ROOM = 6; // Rows
 
 function loadSize(src: string): Promise<{ width: number; height: number }> {
   return new Promise((resolve, reject) => {
@@ -256,6 +259,14 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     return { ...freePlaceOnPage({ ...place, row: y / PAGE.row + 1 - place.rows / 2 }, taken, canShrink), down: 0, page: at };
   };
 
+  /** Where the words of a page stand low, a picture goes above them and leaves their lines alone. */
+  const roomAboveWords = ({ section, page: at }: Spot, place: Omit<Place, 'down'>): Place | null => {
+    const room = at === 1 ? pages.layouts[section].free : undefined;
+    const rows = room ? Math.min(place.rows, Math.floor(room.height / PAGE.row) - 1) : 0;
+    if (!room || rows < LEAST_ROOM) return null;
+    return { ...place, rows, row: Math.ceil(room.y / PAGE.row) + Math.ceil((room.height / PAGE.row - rows) / 2), down: 0, page: at };
+  };
+
   const insertPicture = ({ beforeId, spot }: InsertPlace, line: string) => {
     const id = insert(beforeId, line, spot?.section);
     if (!id) return;
@@ -272,6 +283,9 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   };
 
   const addPicture = async (at: InsertPlace, url: string, src: string) => {
+    // A layout that waits for a picture has a place for it
+    const own = at.spot && sectionsOf(editor.latest().note)[at.spot.section];
+    if (own && needsPicture(own.attrs, own.blocks)) return fillSlot(at.spot!.section, url, src);
     const { session: since } = editor.latest();
     const { width, height } = await loadSize(src);
     if (!isStillOpen(since)) return;
@@ -279,7 +293,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const room = at.spot ? pageRect({ col: 1, span, rows: 1, row: 1 }).width : columnWidthNow();
     const rows = Math.min(at.spot ? 20 : 24, Math.max(4, Math.round((room * height) / width / ROW)));
     const place = { col: COLUMNS + 1 - span, span, rows };
-    const patch = placePatch(at.spot ? paperSpot(at.spot, place, true) : { ...place, down: 0 });
+    const patch = placePatch(at.spot ? (roomAboveWords(at.spot, place) ?? paperSpot(at.spot, place, true)) : { ...place, down: 0 });
     insertPicture(at, patchPictureLine('![Picture](new)', at.spot ? { ...patch, wrap: 'box' } : patch, { url }));
   };
 
@@ -332,17 +346,23 @@ export const PageEditor: React.FC<PageEditorProps> = ({
 
   // --------------------------------------------------------------------------------------- Layouts
 
-  /** How tall the pictures of the note are for their width, as far as they are here. */
-  const shapesNow = (): Shapes => {
+  /** How tall the pictures of the note are for their width. Those that take long to load are left out. */
+  const loadShapes = async (): Promise<Shapes> => {
     const placed = note.blocks.flatMap((b) => (b.kind === 'picture' ? [readPicture(b.text)!.url] : []));
     const urls = [...parsedDoc.backdropAssets, ...parsedDoc.depthSplitAssets].map(({ url }) => url).concat(placed);
-    return Object.fromEntries(
-      urls.map((url) => {
-        const image = new Image();
-        image.src = photos.src(url) ?? '';
-        return [url, image.complete && image.naturalWidth ? image.naturalHeight / image.naturalWidth : undefined];
-      })
-    );
+    const shapes: Shapes = {};
+    const loading = urls.flatMap((url) => {
+      const src = photos.src(url);
+      return src ? [loadSize(src).then(({ width, height }) => void (shapes[url] = height / width), () => {})] : [];
+    });
+    await Promise.race([Promise.all(loading), new Promise((done) => setTimeout(done, SHAPES_MS))]);
+    return { ...shapes };
+  };
+
+  const chooseLayout = async (section: number, layout: LayoutName) => {
+    const { session: since } = editor.latest();
+    const shapes = await loadShapes();
+    if (editor.latest().session === since) lay(section, layout, shapes);
   };
 
   /** One step to undo. Turns the note into pages if it is not. */
@@ -362,12 +382,12 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   /** The picture that a layout was waiting for. The page is laid out again around it. */
   const fillSlot = async (section: number, url: string, src: string) => {
     const { session: since } = editor.latest();
-    const { width, height } = await loadSize(src);
+    const [{ width, height }, shapes] = await Promise.all([loadSize(src), loadShapes()]);
     const own = sectionsOf(editor.latest().note)[section];
     const layout = own && layoutOf(own.attrs);
     if (!isStillOpen(since) || !layout) return;
     const source = patchPictureLine('![Picture](new)', {}, { url });
-    lay(section, layout, { ...shapesNow(), [url]: height / width }, (now) => applyOp(now, { type: 'insert', beforeId: own.blocks[0]?.id ?? null, source, section }));
+    lay(section, layout, { ...shapes, [url]: height / width }, (now) => applyOp(now, { type: 'insert', beforeId: own.blocks[0]?.id ?? null, source, section }));
   };
 
   /** Shows where the grid is for a moment, or lets it fade when snapping goes off. */
@@ -393,9 +413,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     showHint('inside');
   };
 
-  /** One tap selects, two go inside the frame, three turn snapping on or off. */
-  const tapPicture = (id: string) => {
-    const now = performance.now();
+  /** One tap selects, two go inside the frame, three turn snapping on or off. `now` is when the finger did it, as a slow phone hears of it later. */
+  const tapPicture = (id: string, now: number) => {
     const continues = lastTap.current.id === id && now - lastTap.current.at < DOUBLE_TAP_MS;
     const count = continues ? lastTap.current.count + 1 : 1;
     lastTap.current = { id: count === 3 ? '' : id, count, at: now };
@@ -729,7 +748,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     if (behind || !textAt(e.target)) setChosen(null);
     if (isTopShown) setIsTopShown(false);
     if (behind) (document.activeElement as HTMLElement | null)?.blur(); // Typing is over
-    if (id) return tapPicture(id);
+    if (id) return tapPicture(id, e.timeStamp);
     setSelected(null);
     const spot = isFixed && !textAt(e.target) && !maskAt(e.target) ? spotAt(contentRef.current, e.clientX, e.clientY) : null;
     if (spot && (e.target as HTMLElement).closest('[data-paper]') && !hadSelected) writeBelow(spot);
@@ -999,7 +1018,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const addPage = () => {
     const { attrs } = sections[currentSection];
     const { columns } = readPage(attrs);
-    const own = patchAttrs(attrs, { fixed: null, guides: null, layout: null, text: null, numbers: null, running: null, columns });
+    const own = patchAttrs(attrs, { fixed: null, guides: null, layout: null, text: null, numbers: null, running: null, by: null, was: null, columns });
     const next = pages.starts[currentSection] + pages.layouts[currentSection].pages;
     flushSync(() => {
       setSheet(null);
@@ -1236,7 +1255,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
           layout={sheet.kind === 'layout' ? readPage(pageAttrs(parsedDoc.pageLines, sheet.section)).layout : null}
           layoutPages={sheet.kind === 'layout' && isFixed && sections.length > 1 ? `For ${pagesLabel(pagesOf(sheet.section))}` : null}
           keepsDark={isDark ? keepsDark : null}
-          onLayout={(section, layout) => lay(section, layout, shapesNow())}
+          onLayout={chooseLayout}
           onPrint={print}
           onKeepDark={setKeepsDark}
           fixed={

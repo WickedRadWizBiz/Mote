@@ -73,6 +73,7 @@ export const PageSheet: React.FC<PageSheetProps> = (props) => {
           canShowTitle={titleLine !== -1 && !isTitleShown}
           onPicture={props.onAddPicture}
           onPage={props.fixed && props.onAddPage}
+          onLayout={() => props.onSheet({ kind: 'layout', section: props.fixed?.section ?? 0 })}
           onText={props.onAddText}
           onShape={props.onAddShape}
           onMask={(type, words) => props.onReplace(`${raw}\n/${type} ${words || MASK_WORDS[type]}\n`)}

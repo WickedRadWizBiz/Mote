@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { boxFill } from '../utils/fills';
+import { CAPTION_GAP } from '../utils/pageFlow';
 import { COLUMNS, GAP, PictureLayout, ROW, Rect, pictureLayout } from '../utils/pageGrid';
 import { Picture } from '../utils/pictures';
 
@@ -19,6 +20,7 @@ interface PictureBlockProps {
   /** Fixed pages: where it stands, or that it takes the width of its column where it is written. */
   paper?: PaperRect | 'column';
   words?: number; // Height of the words that stand at its foot, px
+  hasCaption?: boolean; // In a column, the text right after it belongs to it
   pageSide: number; // Space from the text to the edge of the page, for pictures that bleed
   isSelected: boolean;
   isInside: boolean; // Dragging moves the picture in its frame
@@ -129,6 +131,7 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
   usedRows,
   paper,
   words,
+  hasCaption,
   pageSide,
   isSelected,
   isInside,
@@ -142,7 +145,7 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
     paper === undefined
       ? [blockStyle(picture, layout, usedRows), boxStyle(picture, layout, pageSide)]
       : paper === 'column'
-        ? [{ marginBottom: ROW }, columnBoxStyle(picture)]
+        ? [hasCaption ? { marginBottom: CAPTION_GAP, breakAfter: 'avoid' as const } : { marginBottom: ROW }, columnBoxStyle(picture)]
         : [{ position: 'absolute' as const, left: paper.x, top: paper.y, width: paper.width, height: paper.height, ...cutStyle(paper) }, { height: '100%' }];
 
   return (

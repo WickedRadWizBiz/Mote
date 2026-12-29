@@ -57,8 +57,9 @@ export function useTextTaps(ref: RefObject<HTMLElement | null>, options: TextTap
     let last = { el: null as HTMLElement | null, count: 0, at: 0, x: 0, y: 0, offset: 0, isOnSentence: false };
     let typingTimer = 0;
 
-    const continues = (el: HTMLElement, x: number, y: number) =>
-      last.el === el && performance.now() - last.at < TAP_PAUSE_MS && Math.hypot(x - last.x, y - last.y) < TAP_REACH;
+    // `at` is when the finger did it. A slow phone hears of it later, and two taps in one go
+    const continues = (el: HTMLElement, x: number, y: number, at: number) =>
+      last.el === el && at - last.at < TAP_PAUSE_MS && Math.hypot(x - last.x, y - last.y) < TAP_REACH;
     /** The browser takes no part in these: no selection, no caret and no click. */
     const isOurs = ({ isTouch, isNext, isOnSelection }: Press) => isOnSelection || (isTouch && isNext);
 
@@ -69,10 +70,9 @@ export function useTextTaps(ref: RefObject<HTMLElement | null>, options: TextTap
       }, TAP_PAUSE_MS);
     };
 
-    const tap = (tapped: Press) => {
+    const tap = (tapped: Press, at: number) => {
       const { el, x, y, offset, isTouch, isOnSelection, isOnSentence } = tapped;
-      const at = performance.now();
-      last = continues(el, x, y) ? { ...last, count: last.count + 1, at } : { el, count: 1, at, x, y, offset, isOnSentence };
+      last = continues(el, x, y, at) ? { ...last, count: last.count + 1, at } : { el, count: 1, at, x, y, offset, isOnSentence };
       const text = el.textContent ?? '';
       const select = ({ start, end }: { start: number; end: number }, step: TapStep, tick: number) => {
         if (isTouch) onChoose(el, start, end);
@@ -119,7 +119,7 @@ export function useTextTaps(ref: RefObject<HTMLElement | null>, options: TextTap
       const isTouch = e.pointerType !== 'mouse';
       press = {
         el, x, y, offset, isTouch,
-        isNext: continues(el, x, y),
+        isNext: continues(el, x, y, e.timeStamp),
         isOnSelection: range !== null,
         isOnSentence: range !== null && holdsSentence(el, range, offset),
       };
@@ -140,7 +140,7 @@ export function useTextTaps(ref: RefObject<HTMLElement | null>, options: TextTap
       if (isHeld() || !isStill(e)) press = null;
       else {
         if (isOurs(tapped)) press = null;
-        tap(tapped);
+        tap(tapped, e.timeStamp);
       }
     };
     const cancel = (e: PointerEvent) => {
@@ -153,8 +153,8 @@ export function useTextTaps(ref: RefObject<HTMLElement | null>, options: TextTap
       const pressed = press;
       if (pressed?.isTouch) press = null;
       // A screen reader clicks without a press before it
-      if (pressed?.el !== el) tap({ el, x, y, offset: offsetAtPoint(el, x, y) ?? 0, isTouch: false, isNext: false, isOnSelection: false, isOnSentence: false });
-      else if (!pressed.isTouch && isStill(e)) tap(pressed);
+      if (pressed?.el !== el) tap({ el, x, y, offset: offsetAtPoint(el, x, y) ?? 0, isTouch: false, isNext: false, isOnSelection: false, isOnSentence: false }, e.timeStamp);
+      else if (!pressed.isTouch && isStill(e)) tap(pressed, e.timeStamp);
       else if (pressed.isTouch && !CAN_WAIT && !el.isContentEditable) type(pressed);
     };
 

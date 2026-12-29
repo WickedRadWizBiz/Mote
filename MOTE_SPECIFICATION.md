@@ -179,6 +179,7 @@ Space was never empty.
 - **Styles**: `headline`, `intro`, `body`, `quote`, `caption`, `byline`. Text without a `/text` line is body.
 - **Text attributes**: `size`, `weight`, `lines`, `letters` and `words` (space between letters and words, in em), `align`, `color:<swatch>`, `dropcap` / `dropcap:off`, `fill:<layer>`. Words allow `size`, `weight`, `letters`, `words`, `color` and `fill`.
 - **Fill layers**, bottom first: `fill:rust`, `fill:sand to rose 160deg`, `fill:texture linen` (`paper`, `linen`, `grain`, `halftone`) or `fill:<picture url>`, each with an opacity at the end when it is not full, as in `fill:rust 40%`. They show through letters, lie over a picture, fill a shape, or lie behind the whole page. A single full color on text is written as `color:`.
+- **Marks of a layout**: `by:layout.<note>.<sums>` and `was:<attributes>` on a `/page`, `/text` or picture line say what a starter layout wrote there and what stood there before, so that another layout can take back exactly that (section 4.6). Nothing is drawn for them, and a line on which nothing else is left goes away.
 - **Lookalikes stay text**: a line such as `/page is a word`, or brackets without a known attribute, is ordinary prose. Only a line that is nothing but a picture is a picture, so a picture followed by words stays text. Addresses may hold balanced parentheses.
 - **Raw Edit is stored byte for byte.** A look at the page without a change leaves the source as it is.
 
@@ -209,7 +210,7 @@ Space was never empty.
 - **Picture grid**: Six columns with `12px` gaps and `24px` rows, inside the text column. Moving or resizing a picture snaps to it. The grid is drawn only while a picture moves and when snapping changes. **Triple-tapping a picture turns snapping off or on** for that picture (`snap:off`), as does Frame → Snap.
 - **Wrapping**: `wrap:box` floats the picture on the side with less text room, with `shape-outside` keeping lines above it full width. With less than 1.5 grid columns left beside it, the text goes above and below instead.
 - **Baseline guides** (`/page guides:`): Horizontal rules every `16px`, `24px` or `32px`.
-- **Drop caps**: On the first body paragraph unless `dropcap:off`, and on any paragraph with `dropcap`.
+- **Drop caps**: On the first body paragraph unless `dropcap:off`, and on any paragraph with `dropcap`. Never on a list or a quote with a mark at its start, and on a page with a layout not by itself on a paragraph under `110` characters.
 
 ### 4.5 Fixed Pages (`/page fixed`)
 - **Pages**: Paper of `528×792px` (2:3, 5.5 × 8.25 in) with side margins of `36px` and `48px` above and below, next to each other in one row. The row is laid out at that size and shown smaller or larger as a whole, so **lines break the same on every screen**.
@@ -228,24 +229,26 @@ Space was never empty.
 - Browsers that can't flow text this way keep the scrolling page and say so. The note is not changed.
 
 ### 4.6 Starter Layouts
-**Layout**, on the page dial and in the Pages sheet, turns a plain note into magazine pages in two taps. A layout is a function from a note to a note (`layouts.ts`). It writes `/page` and `/text` lines and the place of pictures, and never changes or reorders words. It is one step to undo. On the scrolling page it also turns the note into pages.
+**Layout**, on the page dial and in the Pages and Add sheets, turns a plain note into magazine pages in two taps. A layout is a function from a note to a note (`layouts.ts`). It writes `/page` and `/text` lines and the place of pictures, and never changes or reorders words. It is one step to undo. On the scrolling page it also turns the note into pages.
 
 | Layout | What it does |
 | :--- | :--- |
 | **Cover** | The first picture fills the page under a soft edge as high as the words. Headline up to `100px` and byline at the bottom. Without a picture, the page has a color. The rest of the text starts on the next page as a two-column story, but one short paragraph stays on the cover. |
-| **Feature opener** | A picture from edge to edge at the top, then headline, byline and intro, then two columns. Without a picture the headline is larger. |
+| **Feature opener** | A picture from edge to edge at the top, then headline, byline and intro, then two columns. An upright picture gets a taller frame. Without a picture the headline is larger. |
 | **Two-column story** | Headline, byline and a short first paragraph across both columns, a drop cap, and the first picture in the second column on the last lines of the page. |
-| **Photo essay** | One picture from edge to edge on each page, high and low in turn, with its caption and the text up to the next picture. |
-| **Quote page** | One quote, up to `62px`, a little above the middle of a tinted page. A quote from the middle of the text gets a page between the text before and after it. |
+| **Photo essay** | One picture from edge to edge on each page, high and low in turn, with its caption and the text up to the next picture. The picture is as tall as the text leaves room for, so that no page is nearly empty. |
+| **Quote page** | One quote, up to `62px`, a little above the middle of a tinted page. A quote from the middle of the text gets a page between the text before and after it, and the first picture goes on the cover before it. A headline, byline, caption or list is never the quote. |
 
 - **Headline**: The first headline, or else the title, or a short first line. Its size is the largest from a fixed set at which no word breaks and the lines are not too tall. Sizes that a person chose stay.
 - **Styles**: Paragraphs in quotation marks become pull quotes, `— Name` or `By Name` below them a byline, and a short line below a picture a caption. Text that already has a style keeps it.
-- **Changing the layout** takes back what the one before wrote: pages it added, sizes from its own set, its fill and drop cap. A fill or size that a person chose stays, and so do styles.
+- **Pictures**: Crops of upright pictures favor the upper part, where faces are. A caption stays right below its picture, or right above it where the picture ends the page. Pictures that a layout does not use are left alone.
+- **Changing the layout**: Any layout after any other gives the same result as on the note without one. Each line that a layout writes carries a mark (section 4.2) with a short sum of every attribute it set and what stood there before. The next layout first takes back exactly the attributes that still fit their sum. What a person changed since no longer fits and stays, as does everything without a mark. A picture that a layout moved goes back only while it still stands next to one of the blocks it was put between. A page that a layout added is joined again, unless a person changed it: then it stays and is laid out by itself from then on.
+- **Edge to edge**, a picture shows without its round corners, line and fit. They return with the next layout.
 - **Old backdrops** (`under`, `depth`) become the picture of the layout, clear and without fade, blur and blend. `/scrim` lines stay in the note and draw no wash on pages with a layout. `/clip` and `/punch` words at the top are the name of the magazine on a cover, and a small line above the headline elsewhere.
-- **Missing pictures**: A layout that wants a picture shows **Add picture** where there is room. It is only on the screen. The picture then goes into its place.
+- **Missing pictures**: A layout that wants a picture shows **Add picture** where there is room. It is only on the screen. The button is low in the frame, `44px` tall. The picture then goes into its place, also with Add → Picture.
 
 ### 4.7 Page Numbers & Running Titles
-- They stand in the bottom margin and are not part of the text. The number is on the outer side of its page and the title on the inner side.
+- They stand in the bottom margin and are not part of the text. The number is on the outer side of its page, as the pages are paired, and the title on the inner side: with a cover, odd numbers are on the right, as in a printed magazine. Without one, page 1 is the left page of its pair, so odd numbers are on the left.
 - The running title is the title of the note, or its first headline when it has none.
 - Covers and quote pages have none, and neither do pages with a picture over that margin. Those still count.
 - With a cover, the first page stands alone on the right, so pages 2 and 3 are seen together. Without one, pages 1 and 2 are.
@@ -262,7 +265,7 @@ Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw E
 | User Gesture | Detection Criteria | Result |
 | :--- | :--- | :--- |
 | **Tap text** | Press and release without moving | The paragraph becomes editable, with the caret where the tap landed. It turns idle again when focus leaves it. On Android typing starts `400ms` later, when no second tap follows, so a double tap does not flash the keyboard. |
-| **Double-tap text** | 2nd tap within `400ms` | Selects the word. With a finger this ends typing. |
+| **Double-tap text** | 2nd tap within `400ms` | Selects the word. With a finger this ends typing. The time is when the finger touched, not when a busy phone gets to it. |
 | **Triple-tap text** | 3rd tap within `400ms` | Selects the sentence, with all its closing dots, marks and quotes. |
 | **Triple-tap selected text** | On a selected sentence | Selects the paragraph. |
 | **Drag selected text sideways** | Movement `> 8px` | Changes the space between letters for one word, between words for more. The selection stays, so it can be dragged again. |
@@ -280,7 +283,7 @@ Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw E
 | **Drag a picture to the side of the screen** | Rest within `30px` of the side for `500ms`, on fixed pages | Turns the page under the picture. Letting go puts it there, also in another section. No page goes away meanwhile. |
 | **Tap an empty fixed page** | | Starts a paragraph there. |
 | **Tap the page below the text** | On fixed pages | Puts the caret at the end of the text. |
-| **Enter while typing** | On fixed pages | Starts a new indented paragraph, at the start of a paragraph an empty one above it. One left empty leaves nothing behind. `Backspace` at the start joins it to the one before. In the scrolling view, one Enter is a line break and a blank line starts a paragraph. |
+| **Enter while typing** | On fixed pages | Starts a new indented paragraph, at the start of a paragraph an empty one above it. One left empty leaves nothing behind. At the end of a headline, byline, intro, caption or quote, the new paragraph is body text. `Backspace` at the start joins it to the one before. In the scrolling view, one Enter is a line break and a blank line starts a paragraph. |
 | **Pull down at the top** | Drag down from the top of the page | Rests the page `40%` lower, within reach of the thumb, until it is scrolled or tapped. |
 | **Mouse** | | Click and drag work as in any editor. An unmoved hold or a right-click opens the dial, also on empty page. |
 | **Keyboard** | `Tab`, `Shift+F10` or the Menu key | Focus on text starts editing; the key opens the dial for what is in focus, or for the page. On fixed pages, arrows, `Page Up/Down`, `Home` and `End` turn the page when nothing is in focus, and arrows take a selected picture past the side to the next page. |
@@ -351,8 +354,8 @@ A `56px` bar at the bottom, plus the safe area, with three words and no icons:
 ```
 
 - **Undo**: Tap to undo, hold to redo.
-- **Pages**: A sheet with the view (Scrolling or Pages), columns and guides. On fixed pages the word is followed by the page in view (`2 / 5`), and the sheet starts with small copies of all pages to go to, **Add page** (after the section in view, with the same look) and **Join to the one before**. Columns apply to the section of the active page, and the sheet says for which pages that is. **Layout** (section 4.6) and **Save as PDF** (section 9) stand above the choices. Fixed pages also have **Page numbers** (section 4.7), and dark pages **Paper in the PDF**.
-- **Add**: A sheet with Picture, Text, Page (on fixed pages), Shape, Photo text (`/clip`), Cut-out text (`/punch`) and Show title.
+- **Pages**: A sheet with the view (Scrolling or Pages), columns and guides. On fixed pages the word is followed by the page in view (`2 / 5`), and the sheet starts with small copies of all pages to go to, **Add page** (after the section in view, with the same look) and **Join to the one before**. Columns apply to the section of the active page, and the sheet says for which pages that is. **Layout** (section 4.6) and **Save as PDF** (section 9) stand above the choices, and first of all on a phone held sideways. Fixed pages also have **Page numbers** (section 4.7), and dark pages **Paper in the PDF**.
+- **Add**: A sheet with Picture, Text, Page (on fixed pages), Layout, Shape, Photo text (`/clip`), Cut-out text (`/punch`) and Show title.
 
 ### Haptic Vocabulary (`navigator.vibrate` on Web / `VibrationEffect` on Native Android)
 | Interaction | Pattern |
@@ -464,13 +467,13 @@ MIDI-accurate pitch engine ($f = 440 \cdot 2^{(\text{midi} - 69)/12}$, where $A4
   3. *Procedural Solitude* — demonstrates minimal backdrop-free meditation writing with `/clip DRIFT`.
 - **Document & Publishing Actions (`Menu`)**:
   - Switch documents or create `+ New Document` pre-seeded with `/scrim radial` and `/clip HORIZON`.
-  - **Export Markdown (`.md`)**: Downloads sanitized filename preserving all inline spatial directives. Photos are not included: the file keeps their `photo:` names, and a message says "Photos stay on this device".
+  - **Export Markdown (`.md`)**: Downloads sanitized filename preserving all inline spatial directives. The marks of layouts (section 4.2) are left out, here and in the text copy. Photos are not included: the file keeps their `photo:` names, and a message says "Photos stay on this device".
   - **Export Plain Text (`.txt`)**: Downloads raw text copy.
   - **Print / PDF Layout**, also **Save as PDF** in the Pages sheet: Opens the browser's print dialog, which saves PDFs too.
     - **Fixed pages** print as they are: a copy of every page, laid out at its real size, on paper of `5.5 × 8.25 in` without margins. Lines, pictures and fills are the same as on the screen. Handles, grid lines and empty places for pictures are left out.
-    - **The scrolling page** prints as text on the printer's own paper.
+    - **The scrolling page** prints as text on the printer's own paper. No picture is cut by the end of a sheet: a taller one is cropped to `220mm`.
     - Dark pages print on light paper, unless Pages sheet → **Paper in the PDF** says "Dark, as shown". The choice lasts until the app is closed.
-    - Printing first ends typing and waits for the type and pictures, at most `6s`. The file gets the name of the note. Afterwards everything is as before, also Raw Edit. `Ctrl/Cmd+P` prints the same pages.
+    - Printing first ends typing and waits for the type and pictures, at most `6s`. The file gets the name of the note. Afterwards everything is as before, also Raw Edit. `Ctrl/Cmd+P` prints the same pages. Some phones never say that printing is over, so a touch, a key, or coming back to the page ends it too, and at the latest `5` minutes.
     - Where the browser does not answer, as in an embedded preview, a message says so and what to do instead.
 
 ---
@@ -531,7 +534,7 @@ Pure computational logic is decoupled from React components for deterministic un
 - **Note Model Module**: `parseNote`, `joinNote`, `applyOp`, `reconcile`, plus `attrs`, `richText`, `styles`, `pictures`, `fills` and `noteHistory`
 - **Page Layout Module**: `rectFor`, `placeFor`, `pictureLayout`, `dialShape`, `slideTo`, `wedgeAt`, `turnDelta`, `spacingLanes`, with dial menus as data in `dialMenus` (text) and `pictureMenus` (pictures, shapes, large words, page)
 - **Fixed Pages Module**: `bandsForColumn`, `pageCount`, `pageRect`, `pagePlaceFor`, `fitPages`, `outlineFromAlpha`, `typingScale`, `zoomPages`, `rememberTurn`
-- **Magazine Module**: `applyLayout`, `estimateLines`, `foliosFor`, `pairsFor`
+- **Magazine Module**: `applyLayout`, `markAttrs`, `takeBackAttrs`, `estimateLines`, `foliosFor`, `pairsFor`
 - **Musical Scales & Acoustic Categorizer**: `noteToFreq`, `getSolarScale`, `categorizeChar`
 
 ---
@@ -562,16 +565,16 @@ Pure computational logic is decoupled from React components for deterministic un
 
 ## 13. Verification, Automated Test Suite & Known Hardening Items
 
-### Automated Unit Test Coverage (188/188 Passing)
+### Automated Unit Test Coverage (205/205 Passing)
 Run via `npm test`:
 - **Solar Math (`7 tests`)**: Published sunrise/sunset times for five cities, a June day in San Francisco, time zone to coordinates, independence from the device clock zone, noon/midnight elevation bounds, phase threshold mapping, Daylight/Night/Dynamic pigment specs.
 - **Ripple Physics (`4 tests`)**: Active typing suppression, radial outward swell displacement, inner-zone micro-tracking boost, expired ripple pruning.
 - **Markdown & Z-Axis Parser (`11 tests`)** and **Inline Markdown (`6 tests`)**: Image shorthand, slash commands, titles, prose that round-trips without loss, bold and headings.
 - **Audio Scales & Keystrokes (`3 tests`)**: `A4 = 440Hz` / `C4 ≈ 262Hz` accuracy, Daylight/Night LPF & scale specs, vowel vs. consonant vs. punctuation acoustic classification.
 - **Gesture Selection (`4 tests`)**: Unicode word boundary detection, sentence punctuation boundary resolution, double-newline paragraph extraction.
-- **Saved Format (`61 tests`)**: `attrs` (6), `richText` (18), `noteModel` (28), `noteHistory` (4) and `fills` (5): lossless round trips, repeated attributes, edits that change only their own lines, lookalikes that stay prose, block identity, sections, undo grouping.
+- **Saved Format (`65 tests`)**: `attrs` (6), `richText` (18), `noteModel` (32), `noteHistory` (4) and `fills` (5): lossless round trips, repeated attributes, edits that change only their own lines, lookalikes that stay prose, block identity, sections, undo grouping.
 - **Layout & Dial (`73 tests`)**: `styles` (6), `pictures` (7), `pageGrid` (4), `pageFlow` (16), `dialGeometry` (11), `dialMenus` (12), `pictureMenus` (13), `pageTurns` (2) and `hints` (2): color contrast, picture attributes, snapping, wedge choice at every edge and against the spacing lane, circling, what each dial choice writes, room for text on fixed pages, outlines, hints that show once.
-- **Magazine (`19 tests`)**: `layouts` (14) and `folios` (5): every layout on every kind of note keeps the words and their order, gives the same result when chosen twice, leaves no pages, sizes or places behind when it is replaced, and keeps what a person chose. Page numbers, their sides, running titles.
+- **Magazine (`32 tests`)**: `layouts` (23), `layoutMarks` (4) and `folios` (5): every layout on every kind of note keeps the words and their order and gives the same result when chosen twice. Every layout after every other gives the same as on the first note, also with changes by a person in between, which stay. Page numbers, their sides, running titles.
 
 ### Known Polish & Hardening Items for Next Iterations
 1. **True Per-Word Ripple Geometry**: Measuring real DOM `Range.getClientRects()` or tokenized word spans (while preserving `contentEditable` stability) will elevate rigid-body surface-tension drift from paragraph blocks to individual floating words.

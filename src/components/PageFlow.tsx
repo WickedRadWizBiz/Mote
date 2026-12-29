@@ -3,10 +3,12 @@
 import React from 'react';
 import { StyleName, parseTextLine } from '../utils/directives';
 import { getHeadingLevel } from '../utils/inlineMarkdown';
+import { canHaveCap, isListText } from '../utils/layouts';
 import { readMask } from '../utils/markdownParser';
 import { Block, isEmptyText } from '../utils/noteModel';
 import { pictureLayout } from '../utils/pageGrid';
 import { readPicture } from '../utils/pictures';
+import { plainText } from '../utils/richText';
 import { RippleSource, calculateRippleImpact } from '../utils/rippleMath';
 import { ResolvedText, StyleSheet, resolveText } from '../utils/styles';
 import { Photos } from '../utils/usePhotos';
@@ -32,9 +34,16 @@ interface PageFlowProps {
   onChoosePicture: (id: string) => void;
 }
 
-/** The drop cap belongs to the first body paragraph, not to a heading or a styled block above it. */
-export function hasDropCap(blocks: Block[], block: Block, look: ResolvedText): boolean {
+const CAP_LEAST = 110; // Characters. A first paragraph with fewer has no lines for a drop cap to stand beside
+
+/**
+ * The drop cap belongs to the first body paragraph, not to a heading or a styled block above it. A list has
+ * none, and in a note with a layout neither has a quote or a paragraph of one line.
+ */
+export function hasDropCap(blocks: Block[], block: Block, look: ResolvedText, isLaidOut = false): boolean {
   if (look.dropCap !== null) return look.dropCap;
+  const text = plainText(block.text);
+  if (isLaidOut ? !canHaveCap(text, CAP_LEAST) : isListText(text)) return false;
   const first = blocks.find((b) => b.kind === 'text' && !isEmptyText(b) && !getHeadingLevel(b.text) && isBody(b));
   return first?.id === block.id;
 }

@@ -4,7 +4,8 @@ import { PictureChoice } from '../utils/pictureMenus';
 import { Scope, TextChoice } from '../utils/dialMenus';
 import { offsetAtPoint, readParagraphText, rewriteParagraph, toVisibleOffset, visibleOffset, visibleRange } from '../utils/editableText';
 import { ClippedTextDirective, readMask } from '../utils/markdownParser';
-import { Note, maskLine } from '../utils/noteModel';
+import { layoutOf } from '../utils/layouts';
+import { Note, maskLine, sectionsOf } from '../utils/noteModel';
 import { readPicture } from '../utils/pictures';
 import { plainText } from '../utils/richText';
 import { StyleSheet, resolveText } from '../utils/styles';
@@ -148,7 +149,8 @@ export function textChoiceOf(note: Note, sheet: StyleSheet, { id, scope, start, 
   const block = note.blocks.find((b) => b.id === id);
   if (!block) return null;
   const look = resolveText(sheet, block.attrsLine);
-  return { block, look, sheet, scope, start, end, dropCap: hasDropCap(note.blocks, block, look) };
+  const isLaidOut = layoutOf(sectionsOf(note)[0].attrs) !== null;
+  return { block, look, sheet, scope, start, end, dropCap: hasDropCap(note.blocks, block, look, isLaidOut) };
 }
 
 export function maskOf(note: Note, ref: string): ClippedTextDirective | null {

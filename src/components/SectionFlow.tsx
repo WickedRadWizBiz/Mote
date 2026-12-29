@@ -289,6 +289,13 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
       if (next.above > 0) layout.free = { y: PAGE.top + next.head, height: next.above };
     }
 
+    if (props.layout) {
+      const right = box.left + PAGE.width * scale - 1;
+      const own = [...flow.querySelectorAll('.mote-text')].flatMap((el) => [...el.getClientRects()]).filter(({ left }) => left < right);
+      const end = Math.max(next.head, ...own.map(({ bottom }) => (bottom - box.top) / scale));
+      if (TEXT_HEIGHT - end > ROW) layout.low = { y: Math.round(PAGE.top + end), height: Math.round(TEXT_HEIGHT - end) };
+    }
+
     // Every pass can move the lines once more. After a few it has to be good enough.
     if (passes.current >= MAX_PASSES) {
       if (layout.pages > pages) requestAnimationFrame(() => setLoaded((times) => times + 1)); // No text may be left without a page

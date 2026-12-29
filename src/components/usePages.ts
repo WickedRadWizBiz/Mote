@@ -8,6 +8,7 @@ export interface SectionLayout {
   loose: Record<string, { page: number; rect: Rect }>; // Pictures behind or over the text without a place of their own
   beside: string[]; // Paragraphs with lines beside a picture
   free?: { y: number; height: number }; // The room above text that stands lower on its first page
+  low?: { y: number; height: number }; // The room below the text of a layout on its first page
 }
 
 export interface Pages {

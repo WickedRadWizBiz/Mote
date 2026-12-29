@@ -3,6 +3,7 @@
 import React from 'react';
 import { StyleName } from '../utils/directives';
 import { letterFill } from '../utils/fills';
+import { getHeadingLevel } from '../utils/inlineMarkdown';
 import { ResolvedText } from '../utils/styles';
 import { EditableParagraph } from './EditableParagraph';
 import { FlowText } from './SectionFlow';
@@ -37,14 +38,14 @@ function headingVariables(look: ResolvedText): Record<string, string> {
 }
 
 /** Fixed pages break the lines like a magazine and never move a paragraph on its own. */
-function flowStyle(look: ResolvedText, { isIndented, spaceBelow, capWidth }: FlowText): React.CSSProperties {
+function flowStyle(look: ResolvedText, isHeading: boolean, { isIndented, spaceBelow, capWidth }: FlowText): React.CSSProperties {
   const isShort = look.style === 'headline' || look.style === 'byline' || look.style === 'quote';
   return {
     marginBottom: spaceBelow,
     textIndent: isIndented ? '1.2em' : undefined,
     hyphens: isShort ? 'manual' : 'auto',
     breakInside: isShort ? 'avoid' : undefined,
-    breakAfter: look.style === 'headline' ? 'avoid' : undefined,
+    breakAfter: isHeading || look.style === 'headline' ? 'avoid' : undefined,
     textWrap: isShort ? 'balance' : undefined,
     ...(capWidth === null ? {} : ({ '--cap': `${capWidth}px` } as React.CSSProperties)),
   };
@@ -76,7 +77,7 @@ export const TextBlock: React.FC<TextBlockProps> = ({ id, text, look, hasDropCap
         color: look.color === 'ink' ? undefined : `var(--swatch-${look.color})`,
         marginBottom: look.style ? SPACE_BELOW[look.style] : undefined,
         transform: isMoving ? `translate3d(${drift.dx}px, ${drift.dy}px, 0)` : undefined,
-        ...(flow ? flowStyle(look, flow) : {}),
+        ...(flow ? flowStyle(look, getHeadingLevel(text) > 0, flow) : {}),
       }}
     />
   );

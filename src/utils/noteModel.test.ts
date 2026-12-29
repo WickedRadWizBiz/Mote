@@ -322,11 +322,32 @@ test('Enter at the start of a paragraph puts an empty one above it', () => {
 });
 
 test('the look of a paragraph without text is never written', () => {
-  const { next, added } = enter(parseNote('/text intro\nOne.\n\nTwo.'), 0, 4);
-  assert.equal(added.attrsLine, '/text intro\n');
+  const { next, added } = enter(parseNote('/text color:rust\nOne.\n\nTwo.'), 0, 4);
+  assert.equal(added.attrsLine, '/text color:rust\n');
   assert.equal(joinNote(next).match(/\/text/g)?.length, 1);
-  assert.deepEqual(parseNote(joinNote(next)).blocks.map((b) => blockSource(b)), ['/text intro\nOne.', 'Two.']);
-  assert.match(joinNote(applyOp(next, { type: 'text', id: added.id, text: 'New.' })), /One\.\n\n\/text intro\nNew\.\n\nTwo/);
+  assert.deepEqual(parseNote(joinNote(next)).blocks.map((b) => blockSource(b)), ['/text color:rust\nOne.', 'Two.']);
+  assert.match(joinNote(applyOp(next, { type: 'text', id: added.id, text: 'New.' })), /One\.\n\n\/text color:rust\nNew\.\n\nTwo/);
+});
+
+test('Enter at the end of a headline, byline, intro, caption or pull quote starts normal text', () => {
+  const own = (style: string) => parseNote(`/text ${style}, color:rust\nOne two.\n\nThree.`);
+  for (const style of ['headline', 'byline', 'intro', 'caption', 'quote']) {
+    const { next, added } = enter(own(style), 0, 8);
+    assert.equal(added.attrsLine, '', style);
+    const written = settleNote(applyOp(next, { type: 'text', id: added.id, text: 'New.' }), added.id);
+    assert.equal(joinNote(written), `/text ${style}, color:rust\nOne two.\n\nNew.\n\nThree.`);
+  }
+  // In the middle both parts stay what they were. Only a headline and a byline are one line
+  for (const style of ['intro', 'caption', 'quote']) assert.equal(enter(own(style), 0, 4).added.attrsLine, `/text ${style}, color:rust\n`, `in the middle of ${style}`);
+  for (const style of ['headline', 'byline']) assert.equal(enter(own(style), 0, 4).added.attrsLine, '', `in the middle of ${style}`);
+  assert.equal(enter(parseNote('/text body, size:20\nOne.'), 0, 4).added.attrsLine, '/text body, size:20\n');
+});
+
+test('several paragraphs pasted over the words of a layout are normal text after the first', () => {
+  const note = parseNote('/text quote, size:62, by:layout..au9j1hp39e\nBegin.\n\nEnd.');
+  const [{ id }] = note.blocks;
+  const settled = settleNote(applyOp(note, { type: 'text', id, text: 'One.\n\nTwo.' }), id);
+  assert.deepEqual(settled.blocks.map(({ text, attrsLine }) => [text, attrsLine !== '']), [['One.', true], ['Two.', false], ['End.', false]]);
 });
 
 test('Enter and Backspace anywhere in formatted text give it back, also when the note is read in between', () => {
@@ -359,4 +380,23 @@ test('a page breaks right before a paragraph, and joining takes the break away',
   assert.equal(joinNote(applyOp(late, { type: 'breakSection', beforeId: late.blocks[1].id, attrs: 'columns:2' })), '/page fixed\nOne.\n\n/page columns:2\n\nTwo.\n\n\nThree.');
   const none = parseNote('One.\n\nTwo.');
   assert.equal(applyOp(none, { type: 'breakSection', beforeId: none.blocks[1].id, attrs: '' }), none);
+});
+
+test('joining pages keeps the paragraphs apart when no blank lines stand around the break', () => {
+  for (const [before, after] of [['\n', '\n'], ['\n', '\n\n'], ['\n\n', '\n'], ['\n\n', '\n\n']]) {
+    const note = parseNote(`/page fixed\n\nOne.${before}/page columns:2${after}Two.`);
+    const joined = joinNote(applyOp(note, { type: 'joinSection', section: 1 }));
+    assert.equal(joined, '/page fixed\n\nOne.\n\nTwo.');
+  }
+});
+
+test('taking a page line out never runs a paragraph into another line', () => {
+  const texts = (note: Note) => note.blocks.map((block) => blockSource(block));
+  for (const source of ['One.\n/page columns:2\n/scrim top\nTwo.', '/clip HORIZON\n\n/page columns:2\nTwo.', '/clip HORIZON\n\n/page columns:2\n/text intro\nTwo.', 'One.\n\n/page columns:2\n  Two.']) {
+    const note = parseNote(`/page fixed\n\n${source}`);
+    assert.deepEqual(texts(applyOp(note, { type: 'joinSection', section: 1 })), texts(note), source);
+  }
+  const late = parseNote('One.\n/page fixed, columns:2\nTwo.\n\nThree.');
+  const broken = applyOp(late, { type: 'breakSection', beforeId: late.blocks[0].id, attrs: 'columns:1' });
+  assert.deepEqual(texts(broken), ['One.', 'Two.', 'Three.']);
 });

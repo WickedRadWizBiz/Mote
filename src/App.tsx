@@ -9,6 +9,7 @@ import { TopBar } from './components/TopBar';
 import { PageEditor } from './components/PageEditor';
 import { WaterRippleCanvas, FloatingBuoy, DissolvingThought } from './components/WaterRippleCanvas';
 import { MeditationOverlay, MeditationMode } from './components/MeditationOverlay';
+import { withoutMarks } from './utils/layoutMarks';
 import { NEW_NOTE_TEXT, getDocumentTitle } from './utils/markdownParser';
 import { collectUnused } from './utils/photoStore';
 import { photoIdsIn } from './utils/pictures';
@@ -232,7 +233,7 @@ export default function App() {
 
     const mime = format === 'markdown' ? 'text/markdown' : 'text/plain';
     const ext = format === 'markdown' ? 'md' : 'txt';
-    const blob = new Blob([rawText], { type: mime });
+    const blob = new Blob([withoutMarks(rawText)], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
