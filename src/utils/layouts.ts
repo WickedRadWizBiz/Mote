@@ -66,6 +66,8 @@ const QUOTE_MAX = 280;
 const WIDTH = PAGE_GRID.width;
 const ROWS = PAGE.height / PAGE.row;
 const TEXT_END = PAGE.height - PAGE.bottom;
+const COLUMN = (WIDTH - PAGE_GRID.gap) / 2;
+const SHORT_BODY = 12; // Rows in two columns that still leave room for a picture above them
 const LAST_ROW = TEXT_END / PAGE.row; // Text ends with this one
 const KICKER = 34; // The line above the headline that a mask becomes
 const PAD = 18; // Between a picture and the text above or below it
@@ -561,7 +563,12 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
       const least = (shapes[pictureOf(photo)!.url] ?? 0) > 1.1 ? 14 : 9; // An upright picture has a face to show
       const most = !hasBody ? 24 : least > 9 ? 19 : 16;
       const masks = i === 0 && parseMoteMarkdown(joinNote(note)).clippedSections.length > 0 ? KICKER : 0;
-      const room = Math.floor((TEXT_END - PAD - masks - head - (hasBody ? 6 : 0) * PAGE.row) / PAGE.row) - captionRows(captionOf(i, photo), WIDTH);
+      // A body that nearly fits below the picture gets the room it needs, so that no page is left with two lines
+      const caption = captionOf(i, photo);
+      const body = blocksOf(i).filter((block) => isBody(block) && block.id !== caption?.id);
+      const bodyRows = Math.ceil(estimateHeight(body, sheet(), COLUMN) / 2 / PAGE.row) + 1;
+      const forBody = !hasBody ? 0 : bodyRows <= SHORT_BODY ? Math.max(6, bodyRows) : 6;
+      const room = Math.floor((TEXT_END - PAD - masks - head - forBody * PAGE.row) / PAGE.row) - captionRows(caption, WIDTH);
       place(photo, { col: 1, span: 6, row: 1, rows: Math.min(most, Math.max(least, room)) }, TO_THE_EDGE);
     }
     setPage(i, 'opener', part, { columns: '2' });

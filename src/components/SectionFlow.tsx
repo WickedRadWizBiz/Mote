@@ -206,10 +206,11 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
   const isSplit = columnsPerPage(columns) > 1;
   // On a single column the head only helps browsers balance its lines, which they don't when a band ends right below
   const wanted = isSplit || (props.layout === 'essay' && props.text === 'top') ? headLength(blocks) : 0;
-  const headKey = [columns, ...blocks.slice(0, wanted).map((block) => block.id + styleOf(block))].join();
+  const isAllHead = isSplit && !blocks.slice(wanted).some(({ kind }) => kind === 'text');
+  const headKey = [columns, isAllHead, ...blocks.slice(0, wanted).map((block) => block.id + styleOf(block))].join();
   const [tall, setTall] = useState({ key: '', headed: 0 }); // A head with more in it than one page can hold
   const headed = tall.key === headKey ? tall.headed : wanted;
-  const maxHead = TEXT_HEIGHT - (isSplit ? 5 : 1) * ROW; // Leaves some lines for the text below it
+  const maxHead = TEXT_HEIGHT - (isAllHead ? 0 : isSplit ? 5 : 1) * ROW; // Leaves some lines for the text below it, if there is any
   const [head, rest] = [blocks.slice(0, headed), blocks.slice(headed)];
   // Text at the bottom goes down alone
   const hasHead = headed > 0 || (top !== null && (isSplit || props.text !== 'top'));

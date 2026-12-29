@@ -312,3 +312,12 @@ test('a quote is never the name of the writer, and the title before it becomes a
   assert.deepEqual(sections.map(({ attrs }) => /layout:(\w+)/.exec(attrs)?.[1]), ['cover', 'quote', 'story']);
   assert.match(shown(raw), /\/text quote, size:\d+\nThe ledge remembers\./);
 });
+
+test('an opener makes its picture smaller when that keeps a short article on one page', () => {
+  const rowsWith = (body: string) => {
+    const { raw } = lay(`# Snow country\n\nBy Mara Lind\n\n![Field](https://example.com/field.jpg)\n\n${body}`, 'opener');
+    return Number(raw.match(/rows:(\d+)/)![1]);
+  };
+  const sentence = 'The morning sun creeps over the ledge and the page is quiet again. ';
+  assert.ok(rowsWith(sentence.repeat(7)) < rowsWith(sentence.repeat(60)));
+});
