@@ -87,12 +87,27 @@ body, [contenteditable="true"], textarea, p {
   .mote-mask {
     -webkit-user-select: none;
     user-select: none;
+  }
+
+  .mote-page {
     -webkit-touch-callout: none;
   }
 }
 
 ::highlight(mote-choice) {
   background-color: rgba(226, 184, 135, 0.6);
+}
+
+/* The same without highlights. It lies over the letters, so it is lighter */
+.mote-choice-boxes span {
+  position: absolute;
+  z-index: 21;
+  background-color: rgba(226, 184, 135, 0.4);
+  pointer-events: none;
+}
+
+[data-theme="night"] .mote-choice-boxes span {
+  background-color: rgba(96, 126, 178, 0.4);
 }
 
 [data-theme="night"] ::highlight(mote-choice) {
@@ -503,11 +518,49 @@ body, [contenteditable="true"], textarea, p {
 .mote-bar button:active { color: var(--accent); }
 .mote-bar button[data-dim] { opacity: 0.45; }
 
+/* Cut, Copy and Paste, above the bottom bar or the keyboard */
+.text-actions {
+  position: fixed;
+  bottom: max(calc(64px + env(safe-area-inset-bottom)), calc(var(--keyboard) + 8px));
+  left: 50%;
+  z-index: 41;
+  display: flex;
+  border-radius: 24px;
+  background: #1e1b18;
+  color: #fffaf2;
+  transform: translateX(-50%);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  animation: fade-in 160ms ease-out;
+}
+
+[data-theme="night"] .text-actions {
+  background: #e4e1da;
+  color: #171b22;
+}
+
+.text-actions button {
+  min-width: 76px;
+  height: 48px;
+  padding: 0 18px;
+  font: 500 16px/1 'Plus Jakarta Sans', system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+[data-actions] .mote-notice {
+  margin-bottom: 52px;
+}
+
 .mote-notice {
   position: fixed;
   bottom: max(calc(76px + env(safe-area-inset-bottom)), calc(var(--keyboard) + 14px));
   left: 50%;
   z-index: 55;
+  width: max-content;
+  text-align: center;
+  white-space: normal;
   padding: 12px 24px;
   transform: translateX(-50%);
   animation: fade-in 260ms ease-out;
@@ -908,7 +961,7 @@ body, [contenteditable="true"], textarea, p {
   .shape-line > span { inset: 0 calc(50% - var(--thickness) / 2); }
 }
 
-:is(.mote-bar, .sheet, .fill-panel) button:focus-visible {
+:is(.mote-bar, .text-actions, .sheet, .fill-panel) button:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: -3px;
 }

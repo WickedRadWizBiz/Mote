@@ -220,8 +220,8 @@ Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw E
 
 | User Gesture | Detection Criteria | Result |
 | :--- | :--- | :--- |
-| **Tap text** | Press and release without moving | The paragraph becomes editable, with the caret where the tap landed. It turns idle again when focus leaves it. |
-| **Double-tap text** | 2nd tap within `400ms` | Selects the word. |
+| **Tap text** | Press and release without moving | The paragraph becomes editable, with the caret where the tap landed. It turns idle again when focus leaves it. On Android typing starts `400ms` later, when no second tap follows, so a double tap does not flash the keyboard. |
+| **Double-tap text** | 2nd tap within `400ms` | Selects the word. With a finger this ends typing. |
 | **Triple-tap text** | 3rd tap within `400ms` | Selects the sentence, with all its closing dots, marks and quotes. |
 | **Triple-tap selected text** | On a selected sentence | Selects the paragraph. |
 | **Drag selected text sideways** | Movement `> 8px` | Changes the space between letters for one word, between words for more. The selection stays, so it can be dragged again. |
@@ -230,7 +230,7 @@ Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw E
 | **Hold** | `380ms` with movement `< 8px` | Opens the dial for the word, picture or page under the thumb. Moving sooner is a normal scroll. |
 | **Hold, then slide level** | First `16px` inside the spacing lane (section 6.1) | The dial fades and the slide changes the spacing, in one motion. |
 | **Hold a selection** | Hold that starts inside selected text | Opens the dial for exactly that text. |
-| **Hold while typing** | Hold in the focused paragraph, outside a selection | Left to the phone's own select and copy. |
+| **Hold while typing** | Hold in the focused paragraph | Ends typing and opens the dial, too. With a mouse, a press outside a selection is for selecting. |
 | **Tap a picture** | | Selects it and shows two corner handles (`48px` touch area). Over a picture behind text, a touch on a word is for the word, and a touch where there is no word is for the picture. Inside its frame the picture takes every touch. |
 | **Drag a selected picture or handle** | Movement `> 8px` | Moves or resizes it. More fingers coming or going do not end the drag. An unselected picture scrolls with the page. |
 | **Double-tap a picture** | 2nd tap within `400ms` | Goes inside the frame: dragging moves the picture, the corner handles and pinching zoom it. A tap outside leaves. |
@@ -238,6 +238,13 @@ Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw E
 | **Pull down at the top** | Drag down from the top of the page | Rests the page `40%` lower, within reach of the thumb, until it is scrolled or tapped. |
 | **Mouse** | | Click and drag work as in any editor. An unmoved hold or a right-click opens the dial, also on empty page. |
 | **Keyboard** | `Tab`, `Shift+F10` or the Menu key | Focus on text starts editing; the key opens the dial for what is in focus, or for the page. |
+
+**No phone menu**: Android shows its Cut/Copy/Paste menu and handles whenever the browser itself has text selected. So words chosen with a finger are only marked (`mote-choice` highlight, or boxes where a browser has no highlights), and the page's own selection stays empty:
+- The second and third `touchstart` of a multiple tap are prevented, as are `selectstart` under a finger and `contextmenu` and `dragstart` by touch, everywhere on the page.
+- If a range appears anyway, it becomes the mark and the browser's own is removed at once, but not while the keyboard composes or changes text.
+- Raw Edit, fields, the mouse and the keyboard keep their own selection and menus.
+
+**Cut, Copy and Paste** stand in a row above the bottom bar or the keyboard (`48px` tall), once the taps are over. With only a cursor there is just Paste, until something is typed. Copy writes plain words. Pasting them back inside Mote keeps their formatting. Each is one step to undo. Where the browser refuses the clipboard, a message says so and names the keyboard's paste button. Typing, on the screen or on a real keyboard, replaces marked words.
 
 Word, sentence and paragraph boundaries are found in the visible text, with Unicode word characters `[\p{L}\p{N}_'-]`.
 
@@ -466,6 +473,7 @@ Pure computational logic is decoupled from React components for deterministic un
 - **Solar Chronometry Module**: `calculateSolarAngle`, `getSolarPhase`, `getAtmosphericPalette`
 - **Ripple Physics Module**: `calculateRippleImpact`, `pruneExpiredRipples`
 - **Spatial Markdown Parser Module**: `parseImageDirective`, `parseMoteMarkdown`
+- **Clipboard Module**: `copyWords`, `readWords`
 - **Gesture Boundary Selection Module**: `getWordAtOffset`, `getSentenceAtOffset`, `getParagraphAtOffset`
 - **Note Model Module**: `parseNote`, `joinNote`, `applyOp`, `reconcile`, plus `attrs`, `richText`, `styles`, `pictures`, `fills` and `noteHistory`
 - **Page Layout Module**: `rectFor`, `placeFor`, `pictureLayout`, `dialShape`, `slideTo`, `wedgeAt`, `turnDelta`, `spacingLanes`, with dial menus as data in `dialMenus` (text) and `pictureMenus` (pictures, shapes, large words, page)
@@ -499,14 +507,14 @@ Pure computational logic is decoupled from React components for deterministic un
 
 ## 13. Verification, Automated Test Suite & Known Hardening Items
 
-### Automated Unit Test Coverage (122/122 Passing)
+### Automated Unit Test Coverage (124/124 Passing)
 Run via `npm test`:
 - **Solar Math (`7 tests`)**: Published sunrise/sunset times for five cities, a June day in San Francisco, time zone to coordinates, independence from the device clock zone, noon/midnight elevation bounds, phase threshold mapping, Daylight/Night/Dynamic pigment specs.
 - **Ripple Physics (`4 tests`)**: Active typing suppression, radial outward swell displacement, inner-zone micro-tracking boost, expired ripple pruning.
 - **Markdown & Z-Axis Parser (`10 tests`)** and **Inline Markdown (`6 tests`)**: Image shorthand, slash commands, titles, prose that round-trips without loss, bold and headings.
 - **Audio Scales & Keystrokes (`3 tests`)**: `A4 = 440Hz` / `C4 ≈ 262Hz` accuracy, Daylight/Night LPF & scale specs, vowel vs. consonant vs. punctuation acoustic classification.
 - **Gesture Selection (`4 tests`)**: Unicode word boundary detection, sentence punctuation boundary resolution, double-newline paragraph extraction.
-- **Saved Format (`43 tests`)**: `attrs` (6), `richText` (11), `noteModel` (17), `noteHistory` (4) and `fills` (5): lossless round trips, repeated attributes, edits that change only their own lines, lookalikes that stay prose, block identity, undo grouping.
+- **Saved Format (`45 tests`)**: `attrs` (6), `richText` (13), `noteModel` (17), `noteHistory` (4) and `fills` (5): lossless round trips, repeated attributes, edits that change only their own lines, lookalikes that stay prose, block identity, undo grouping.
 - **Layout & Dial (`45 tests`)**: `styles` (4), `pictures` (6), `pageGrid` (4), `dialGeometry` (11), `dialMenus` (12), `pictureMenus` (6) and `hints` (2): color contrast, picture attributes, snapping, wedge choice at every edge and against the spacing lane, circling, what each dial choice writes, hints that show once.
 
 ### Known Polish & Hardening Items for Next Iterations
@@ -514,4 +522,4 @@ Run via `npm test`:
 2. **True Continuous OKLab Interpolation**: Replacing discrete solar phase stops with continuous OKLab `L, a, b` blending across `-18°` to `+65°` solar elevation.
 3. **Optional Backspace Lock in Drift Mode**: Adding a toggleable Backspace guard in Drift Mode to match the PRD's full "Inner Critic" suppression.
 4. **Two-Finger Pinch / `Space + Cmd` Pan-Inside-Glyph**: Extending pointer drag inside `/clip` glyphs to support multi-touch pinch zoom and `Space + Cmd/Ctrl` precision panning.
-5. **Real Phone Pass**: Android's own long-press menu, the on-screen keyboard, two-finger gestures and haptics can only be checked on a real phone, as can iPhone Safari.
+5. **Real Phone Pass**: Android's own long-press menu, the on-screen keyboard, two-finger gestures, clipboard permission and haptics can only be checked on a real phone, as can iPhone Safari.

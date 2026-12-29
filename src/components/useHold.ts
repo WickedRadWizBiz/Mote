@@ -8,6 +8,7 @@ export interface HoldPress {
   x: number;
   y: number;
   target: HTMLElement;
+  isTouch: boolean;
 }
 
 interface HoldOptions {
@@ -41,7 +42,7 @@ export function useHold(ref: RefObject<HTMLElement | null>, options: HoldOptions
       isHeld.current = false;
       isDown = true;
       start = { x: e.clientX, y: e.clientY };
-      const press = { ...start, target: e.target as HTMLElement };
+      const press = { ...start, target: e.target as HTMLElement, isTouch: e.pointerType !== 'mouse' };
       if (!canHold(press)) return;
       timer = window.setTimeout(() => {
         isHeld.current = true;

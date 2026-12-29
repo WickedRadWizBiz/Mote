@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseInline } from './inlineMarkdown';
-import { parseRich, patchRange, plainText, rangeStyle, writeWords } from './richText';
+import { copyRange, insertAt, parseRich, patchRange, plainText, rangeStyle, removeRange, writeWords } from './richText';
 
 const CORPUS = [
   '',
@@ -102,5 +102,31 @@ test('new marks never run into marks beside them', () => {
       assert.equal(plainText(next), plainText(text));
       if (next !== text) assert.equal(rangeStyle(next, 0, end)[patch.italic ? 'italic' : 'bold'], true, next);
     }
+  }
+});
+
+test('words are cut, copied and put in with their formatting', () => {
+  const text = 'Stone **and *cold* water**, [red :: color:rust] sand.';
+  assert.equal(copyRange(text, 6, 14), '**and _cold_**');
+  assert.equal(plainText(copyRange(text, 6, 14)), 'and cold');
+  assert.equal(removeRange(text, 6, 20), 'Stone , [red :: color:rust] sand.');
+  assert.equal(removeRange(text, 22, 25), 'Stone **and *cold* water**,  sand.');
+  assert.equal(removeRange(text, 0, plainText(text).length), '');
+  assert.equal(removeRange('# Title\nBody', 0, 6), 'Body');
+  assert.equal(copyRange('# Title\nBody', 6, 8), 'Bo');
+  assert.equal(insertAt('Stone sand.', 6, 'red ', '[red  :: color:rust]'), 'Stone [red  :: color:rust]sand.');
+  assert.equal(insertAt('Stone **cold** sand.', 8, 'red', '**red**'), 'Stone **coredld** sand.');
+  assert.equal(insertAt('', 0, 'x', '*x*'), '*x*');
+});
+
+test('cutting and pasting any range changes no other letters', () => {
+  const text = '# One\nthree **four _five_** [six :: size:20] word*!*';
+  const plain = plainText(text);
+  for (let start = 0; start < plain.length; start++) {
+    for (let end = start + 1; end <= plain.length; end++) {
+      assert.equal(plainText(removeRange(text, start, end)), plain.slice(0, start) + plain.slice(end), `${start}-${end}`);
+      assert.equal(plainText(copyRange(text, start, end)), plain.slice(start, end), `copy ${start}-${end}`);
+    }
+    assert.equal(plainText(insertAt(text, start, 'xyz')), plain.slice(0, start) + 'xyz' + plain.slice(start), `at ${start}`);
   }
 });

@@ -7,8 +7,9 @@ import React, { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, use
 import { flushSync } from 'react-dom';
 import { DialCommand, capital, dragSpacing, setTextFills, shiftAlign, spacingFor, textFills } from '../utils/dialMenus';
 import { patchPictureLine } from '../utils/directives';
-import { textOffset, visibleRange } from '../utils/editableText';
+import { readParagraphText, textOffset, textRange, toVisibleOffset, visibleRange } from '../utils/editableText';
 import { vibrate } from '../utils/haptics';
+import { copyWords, readWords } from '../utils/clipboard';
 import { parseMoteMarkdown } from '../utils/markdownParser';
 import { changeEnd } from '../utils/noteHistory';
 import { NoteOp, freePlace, joinNote, pageAttrs } from '../utils/noteModel';
@@ -16,17 +17,19 @@ import { COLUMNS, GAP, ROW } from '../utils/pageGrid';
 import { savePhoto } from '../utils/photoStore';
 import { MASK_NAMES, newShape, pickPage, placePatch, readPage, snapPatch } from '../utils/pictureMenus';
 import { Picture, ShapeName, readPicture } from '../utils/pictures';
+import { copyRange, insertAt, plainText, removeRange } from '../utils/richText';
 import { RippleSource } from '../utils/rippleMath';
 import { SolarPalette } from '../utils/solarMath';
 import { SWATCHES, isDarkPage, styleSheet, swatch } from '../utils/styles';
 import { NoteEditor } from '../utils/useNote';
 import { usePhotos } from '../utils/usePhotos';
 import { Dial } from './Dial';
-import { beginEditing } from './EditableParagraph';
+import { beginEditing, endEditing } from './EditableParagraph';
 import { FillPanel, FillSubject } from './FillPanel';
 import { MoteBar } from './MoteBar';
 import { PageSheet, PictureUse, Sheet } from './PageSheet';
 import { SpatialCanvas } from './SpatialCanvas';
+import { TextActions } from './TextActions';
 import {
   PageTarget,
   TextTarget,
@@ -44,7 +47,7 @@ import {
   textChoiceOf,
   wordTarget,
 } from './pageTargets';
-import { useHints } from './useHints';
+import { TAP_PAUSE_MS, useHints } from './useHints';
 import { HoldPress, useHold } from './useHold';
 import { useKeyboardInset } from './useKeyboardInset';
 import { DialTarget, usePageDial } from './usePageDial';
@@ -52,10 +55,12 @@ import { GridGuide, anchorIdOf, guideAt, measureAnchors, usePictureDrag } from '
 import { usePullDown } from './usePullDown';
 import { TextDrag, useTextDrag } from './useTextDrag';
 import { useTextTaps } from './useTextTaps';
+import { useTouchText } from './useTouchText';
 
 const DOUBLE_TAP_MS = 350;
 const GUIDE_MS = 1200;
 const PANEL_ROOM = 24;
+const ACTIONS_ROOM = 68; // A hint may stand above Cut, Copy and Paste
 const NARROW_PX = 480;
 const NARROW_COLUMN_PX = 300;
 const NEW_TEXT = 'Begin writing here';
@@ -106,9 +111,12 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [selected, setSelected] = useState<{ id: string; isInside: boolean } | null>(null);
   const [chosen, setChosen] = useState<TextTarget | null>(null); // Text that stays marked after the dial
+  const [isCaretNew, setIsCaretNew] = useState(false); // Placed by a tap, with nothing typed yet
+  const [hasActions, setHasActions] = useState(false);
   const [filling, setFilling] = useState<PageTarget | null>(null);
   const [gridGuide, setGridGuide] = useState<GridGuide | null>(null);
   const [pageWidth, setPageWidth] = useState(0);
+  const copied = useRef({ words: '', source: '' }); // Keeps the formatting for pasting inside Mote
   const lastTap = useRef({ id: '', count: 0, at: 0 });
   const guideTimer = useRef(0);
   const { hint, show: showHint } = useHints();
@@ -361,6 +369,13 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     if (command === 'from-address') setSheet({ kind: 'picture', use: { to: 'swap', id: target.id }, startsWithAddress: true });
   };
 
+  const { isTouch, isTyping: hasCursor } = useTouchText(scrollerRef, {
+    onRange: (range) => {
+      const el = textAt(range.startContainer.parentElement);
+      if (el && !dial.target) chooseText(el, el.contains(range.endContainer) ? range : null);
+    },
+  });
+
   const dial = usePageDial({ editor, sheet: textStyles, savedSheet: savedStyles, page, content: contentRef, onCommand: runCommand });
   const returnFocus = useRef<{ el: HTMLElement; offset: number } | null>(null); // Only when opened from the keyboard
 
@@ -376,7 +391,36 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     return id ? { kind: 'picture', id } : { kind: 'page' };
   };
 
-  const openDial = (target: DialTarget) => {
+  /** Ends typing. That may split the paragraph, and then the target is in the part that holds its words. */
+  const endTyping = <T extends PageTarget>(target: T): T => {
+    const el = textAt(document.activeElement);
+    if (!el?.isContentEditable) return target;
+    const paragraphs = () => [...contentRef.current!.querySelectorAll<HTMLElement>('.mote-text')];
+    const read = (paragraph: HTMLElement) => plainText(readParagraphText(paragraph));
+    const [index, before] = [paragraphs().indexOf(el), read(el)];
+    const isInside = target.kind === 'text' && target.id === el.dataset.block;
+    flushSync(() => endEditing(el));
+    if (target.kind !== 'text' || !isInside) return target;
+    let from = 0;
+    for (const part of paragraphs().slice(index)) {
+      const text = read(part);
+      const at = before.indexOf(text, from);
+      if (at < 0) break;
+      from = at + text.length;
+      if (target.start < from) return { ...target, id: part.dataset.block!, start: target.start - at, end: Math.min(target.end, from) - at };
+    }
+    return target;
+  };
+
+  /** Marks words for a finger, without a selection of the browser. */
+  const chooseText = (el: HTMLElement, range: Range | null) => {
+    if (!range) return;
+    setSelected(null);
+    setChosen(endTyping(selectionTarget(el, range)));
+  };
+
+  const openDial = (opened: DialTarget) => {
+    const target = isTouch && !opened.isFromKeyboard ? endTyping(opened) : opened;
     vibrate(14);
     returnFocus.current = null;
     showHint(null);
@@ -406,11 +450,11 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     if (result !== 'stays') closeDial();
   };
 
-  const canHold = ({ x, y, target }: HoldPress) => {
+  const canHold = ({ x, y, target, isTouch: isFinger }: HoldPress) => {
     if (isRawEdit || filling || target.closest('button, input, textarea, [data-no-hold]')) return false;
     const text = textAt(target);
-    // While typing, a hold is the phone's own: select, copy, paste
-    return !text?.isContentEditable || selectionAt(text, x, y) !== null || pictureBehind(target, x, y) !== null;
+    // With a mouse, a press in the paragraph being typed in is for selecting
+    return isFinger || !text?.isContentEditable || selectionAt(text, x, y) !== null || pictureBehind(target, x, y) !== null;
   };
 
   const isHeld = useHold(scrollerRef, {
@@ -419,12 +463,15 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   });
 
   useTextTaps(scrollerRef, {
+    canTap: () => !filling,
     isHeld,
     isPicture: (e) => pictureBehind(e.target, e.clientX, e.clientY) !== null,
     onStep: (step) => {
-      setChosen(null);
+      if (step === 'caret') setChosen(null);
+      setIsCaretNew(step === 'caret');
       showHint(step === 'paragraph' ? null : step);
     },
+    onChoose: (el, start, end) => chooseText(el, textRange(el, start, end)),
   });
   const resolveDrag = (drag: TextDrag): { label: string; ops: NoteOp[] } | null => {
     const target = drag.kind === 'spacing' ? drag.target : { kind: 'text' as const, id: drag.id, scope: 'paragraph' as const, start: 0, end: 0 };
@@ -459,6 +506,76 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     showChoice(target && el ? visibleRange(el, target.start, Math.max(target.end, target.start + 1)) : null);
   });
 
+  // --------------------------------------------------------------------------- Cut, copy and paste
+
+  const typedIn = () => {
+    const el = textAt(document.activeElement);
+    return el?.isContentEditable ? el : null;
+  };
+
+  // Undo may have taken the words away
+  const chosenBlock = chosen && note.blocks.find((b) => b.id === chosen.id);
+  const words = chosen && chosenBlock ? plainText(chosenBlock.text).slice(chosen.start, chosen.end) : '';
+
+  const copy = async (): Promise<boolean> => {
+    if (!chosen || !chosenBlock) return false;
+    const next = { words, source: copyRange(chosenBlock.text, chosen.start, chosen.end) };
+    if (!(await copyWords(words))) {
+      onNotice('Copying is blocked here');
+      return false;
+    }
+    copied.current = next;
+    return true;
+  };
+
+  /** The text of a block with these characters replaced, as one step to undo. */
+  const replaceText = ({ id, start, end }: Pick<TextTarget, 'id' | 'start' | 'end'>, put: string, formatted = put, group?: string) => {
+    const block = editor.latest().note.blocks.find((b) => b.id === id);
+    if (!block) return;
+    const text = insertAt(removeRange(block.text, start, end), start, put, formatted);
+    flushSync(() => editor.apply([{ type: 'text', id, text }], group));
+    if (typedIn()?.dataset.block !== id) editor.settle(id);
+  };
+
+  /** The cursor before a visible character of a paragraph that is being typed in. */
+  const placeCaret = (el: HTMLElement, at: number) => {
+    const range = visibleRange(el, at, at);
+    if (range) window.getSelection()?.collapse(range.startContainer, range.startOffset);
+    else window.getSelection()?.collapse(el, 0);
+  };
+
+  const cut = async () => {
+    const { session: since } = editor.latest();
+    if (!chosen || !(await copy()) || editor.latest().session !== since) return;
+    setChosen(null);
+    replaceText(chosen, '');
+  };
+
+  const paste = async () => {
+    const { session: since } = editor.latest();
+    const typing = typedIn();
+    const caret = window.getSelection();
+    const at = typing && caret?.focusNode && typing.contains(caret.focusNode) ? toVisibleOffset(typing, textOffset(typing, caret.focusNode, caret.focusOffset)) : 0;
+    const place = chosen ?? (typing && { id: typing.dataset.block!, start: at, end: at });
+    const read = await readWords();
+    if (!place || editor.latest().session !== since) return;
+    if (read === null) {
+      // With the cursor there, the keyboard has a paste button, and its text takes the place of the words
+      const el = chosen && blockElement(chosen.id);
+      if (el) {
+        beginEditing(el, 0);
+        placeCaret(el, place.start);
+      }
+      return onNotice("Paste is blocked here. Use your keyboard's paste button");
+    }
+    if (!read) return onNotice('Nothing to paste');
+    setChosen(null);
+    setIsCaretNew(false);
+    replaceText(place, read, read === copied.current.words ? copied.current.source : read);
+    const el = typedIn();
+    if (el?.dataset.block === place.id) placeCaret(el, place.start + read.length);
+  };
+
   // --------------------------------------------------------------------------- Clicks and the keyboard
 
   const onClick = useEffectEvent((e: MouseEvent) => {
@@ -480,7 +597,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
 
   const onContextMenu = useEffectEvent((e: PointerEvent) => {
     const target = e.target as HTMLElement;
-    if (target.isContentEditable || target.closest('textarea, input, button')) return;
+    if (target.closest('textarea, input, button') || (e.pointerType === 'mouse' && target.isContentEditable)) return;
     if (isRawEdit && e.pointerType === 'mouse') return;
     e.preventDefault();
     // With a mouse the right button opens the dial right away
@@ -489,7 +606,30 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     }
   });
 
+  /** Typing replaces marked words, like selected ones. They go first, then the browser types. */
+  const typeOverChosen = (el: HTMLElement, target: TextTarget, e: InputEvent) => {
+    setChosen(null);
+    replaceText(target, '', '', `text:${target.id}`);
+    placeCaret(el, target.start);
+    if (e.inputType.startsWith('delete')) e.preventDefault();
+  };
+
+  /** A keyboard that is not on the screen takes over marked words as its own selection. */
+  const giveToKeyboard = (e: KeyboardEvent) => {
+    const active = document.activeElement as HTMLElement | null;
+    if (e.defaultPrevented || !chosen || dial.target || sheet || filling || (active !== document.body && !scrollerRef.current!.contains(active)) || active?.isContentEditable) return;
+    if (e.key === 'Escape') return setChosen(null);
+    const isEdit = e.ctrlKey || e.metaKey ? /^[cxv]$/i.test(e.key) : !e.altKey && (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete');
+    const el = isEdit ? blockElement(chosen.id) : null;
+    const range = el && visibleRange(el, chosen.start, chosen.end);
+    if (!el || !range) return;
+    beginEditing(el, textOffset(el, range.startContainer, range.startOffset), textOffset(el, range.endContainer, range.endOffset));
+    setChosen(null);
+  };
+
   const onBeforeInput = useEffectEvent((e: InputEvent) => {
+    const el = textAt(e.target);
+    if (el && chosen && chosen.id === el.dataset.block && /^(insert|delete)/.test(e.inputType)) typeOverChosen(el, chosen, e);
     if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return;
     e.preventDefault();
     if (e.inputType === 'historyUndo') editor.undo();
@@ -502,6 +642,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
       e.preventDefault();
       openDialFromKeyboard(scrollerRef.current!);
     }
+    giveToKeyboard(e);
     if (!(e.ctrlKey || e.metaKey) || (e.target as HTMLElement).tagName === 'INPUT') return;
     const key = e.key.toLowerCase();
     if (key !== 'z' && key !== 'y') return;
@@ -592,7 +733,10 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     flushSync(() => setSheet(null));
     const el = blockElement(insert(beforeId, NEW_TEXT));
     if (!el) return;
-    beginEditing(el, 0, NEW_TEXT.length);
+    if (isTouch) {
+      beginEditing(el, 0);
+      setChosen({ kind: 'text', id: el.dataset.block!, scope: 'paragraph', start: 0, end: NEW_TEXT.length });
+    } else beginEditing(el, 0, NEW_TEXT.length);
     el.scrollIntoView({ block: 'center' });
   };
 
@@ -619,8 +763,46 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     '--drop-cap-color': palette.mode === 'night' ? '#A2B1C6' : '#996C42',
   } as React.CSSProperties;
 
+  const wantsActions = isTouch && !isRawEdit && !sheet && !filling && !dial.target && (words !== '' || (hasCursor && isCaretNew));
+  if (hasActions && !wantsActions) setHasActions(false);
+
+  // Cut, Copy and Paste come after the last tap, so that a third one does not land on them, and what
+  // they are for must not be under them
+  useEffect(() => {
+    if (!wantsActions) return;
+    let timer = 0;
+    const show = () => {
+      stop();
+      flushSync(() => setHasActions(true));
+      const bar = document.querySelector('.text-actions')?.getBoundingClientRect();
+      const selection = window.getSelection();
+      const el = chosen && blockElement(chosen.id);
+      const range = el ? visibleRange(el, chosen.start, chosen.end) : selection?.rangeCount ? selection.getRangeAt(0) : null;
+      const box = range?.getBoundingClientRect();
+      const hidden = bar && box?.height ? Math.min(box.bottom - bar.top + ACTIONS_ROOM, box.top - 80) : 0;
+      if (hidden > 0) scrollerRef.current?.scrollBy({ top: hidden, behavior: 'smooth' });
+    };
+    // Nothing may move under a finger that is down again
+    const hold = () => clearTimeout(timer);
+    const wait = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(show, TAP_PAUSE_MS);
+    };
+    const stop = () => {
+      clearTimeout(timer);
+      window.removeEventListener('pointerdown', hold, true);
+      window.removeEventListener('pointerup', wait, true);
+      window.removeEventListener('pointercancel', wait, true);
+    };
+    window.addEventListener('pointerdown', hold, true);
+    window.addEventListener('pointerup', wait, true);
+    window.addEventListener('pointercancel', wait, true);
+    wait();
+    return stop;
+  }, [wantsActions, chosen, keyboard]);
+
   return (
-    <div className="contents" data-filling={filling ? '' : undefined} data-theme={isDarkPage(palette) ? 'night' : 'day'} style={variables}>
+    <div className="contents" data-filling={filling ? '' : undefined} data-actions={hasActions || undefined} data-theme={isDarkPage(palette) ? 'night' : 'day'} style={variables}>
       <SpatialCanvas
         scrollerRef={scrollerRef}
         contentRef={contentRef}
@@ -650,7 +832,10 @@ export const PageEditor: React.FC<PageEditorProps> = ({
           onKeystroke(text.length > editor.raw.length ? text[text.length - 1] : ' ');
           editor.replace(text, 'raw');
         }}
-        onTextChange={(id, text) => editor.apply([{ type: 'text', id, text }], `text:${id}`)}
+        onTextChange={(id, text) => {
+          setIsCaretNew(false);
+          editor.apply([{ type: 'text', id, text }], `text:${id}`);
+        }}
         onDone={editor.settle}
         onChoosePicture={(id) => setSheet({ kind: 'picture', use: { to: 'swap', id } })}
         onKeyDown={handleKeyDown}
@@ -667,6 +852,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
           {textDrag.text}
         </div>
       )}
+
+      {hasActions && <TextActions hasWords={words !== ''} onCut={cut} onCopy={async () => void ((await copy()) && onNotice('Copied'))} onPaste={paste} />}
 
       <MoteBar
         canUndo={editor.canUndo}

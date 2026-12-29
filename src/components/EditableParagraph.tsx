@@ -61,6 +61,12 @@ export function beginEditing(el: HTMLElement, start: number, end = start): void 
   selectText(el, start, end);
 }
 
+/** Ends typing at once, also under a finger that is still down. The phone's keyboard closes. */
+export function endEditing(el: HTMLElement): void {
+  isPressed = false;
+  el.blur();
+}
+
 /**
  * The browser owns this element's content while the user types. React must not render the text as
  * children: replacing the text node on a keystroke sends the caret back to the start.
