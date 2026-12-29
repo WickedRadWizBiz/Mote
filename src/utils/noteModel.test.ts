@@ -266,3 +266,43 @@ test('blocks go to the end of a section', () => {
   const back = applyOp(moved, { type: 'move', id: picture, beforeId: null, section: 0 });
   assert.deepEqual(sectionTexts(joinNote(back)).map((section) => section.length - 1), [3, 2]);
 });
+
+/** Enter at a visible character of a block, which returns the note and the new block. */
+const enter = (note: Note, index: number, at: number) => {
+  const next = applyOp(note, { type: 'split', id: note.blocks[index].id, at });
+  return { next, added: next.blocks[index + 1] };
+};
+
+test('Enter starts the next paragraph, and an empty one leaves nothing behind', () => {
+  const raw = '# T\n\nOne stone.\n\nTwo.\n';
+  const note = parseNote(raw);
+  const { next, added } = enter(note, 0, 10);
+  assert.deepEqual([next.blocks.length, added.text, next.blocks[0].id], [3, '', note.blocks[0].id]);
+  // Leaving the first paragraph may not take the empty one away
+  assert.equal(settleNote(next, next.blocks[0].id), next);
+  assert.equal(joinNote(settleNote(next, added.id)), raw);
+  const written = applyOp(next, { type: 'text', id: added.id, text: 'New.' });
+  assert.equal(joinNote(settleNote(written, added.id)), '# T\n\nOne stone.\n\nNew.\n\nTwo.\n');
+  const last = enter(note, 1, 4);
+  assert.equal(joinNote(settleNote(last.next, last.added.id)), raw, 'also at the end of the note');
+});
+
+test('Enter inside a paragraph keeps its look and its formatting', () => {
+  const note = parseNote('/text intro, dropcap, color:rust\nA **bold word** here.\n\n/text headline\nThe quiet stone\n\n## Marble and lime');
+  const intro = enter(note, 0, 7);
+  assert.equal(intro.added.attrsLine, '/text intro, color:rust\n');
+  assert.deepEqual([intro.next.blocks[0].text, intro.added.text], ['A **bold** ', '**word** here.']);
+  assert.equal(enter(note, 1, 9).added.attrsLine, '', 'a headline is followed by plain text');
+  assert.equal(enter(note, 2, 7).added.text, 'and lime');
+  const joined = applyOp(intro.next, { type: 'joinText', id: intro.added.id });
+  assert.deepEqual([joined.blocks.length, getDocumentTitle(joined.blocks[0].text)], [3, getDocumentTitle('A **bold** **word** here.')]);
+});
+
+test('a paragraph is only joined to text right before it', () => {
+  const note = parseNote('/page fixed\n\nOne.\n\n![a](u)\n\nTwo.\n\n/page columns:2\n\nThree.');
+  for (const { id } of note.blocks) assert.equal(applyOp(note, { type: 'joinText', id }), note);
+  const spaced = parseNote('One  \n\ntwo.\n\n\nThree.');
+  assert.equal(joinNote(applyOp(spaced, { type: 'joinText', id: spaced.blocks[1].id })), 'One  two.\n\n\nThree.');
+  const plain = parseNote('One.\n\nTwo.\n\nThree.');
+  assert.equal(joinNote(applyOp(plain, { type: 'joinText', id: plain.blocks[1].id })), 'One.Two.\n\nThree.');
+});

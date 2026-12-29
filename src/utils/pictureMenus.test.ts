@@ -4,7 +4,7 @@ import { NoteOp, applyOp, joinNote, parseNote } from './noteModel';
 import { PictureChoice, newShape, pageMenu, pickPage, pickPicture, pictureMenu, readPage, snapPatch } from './pictureMenus';
 import { DialMenu } from './dialMenus';
 import { patchPictureLine } from './directives';
-import { PAGE_GRID } from './pageFlow';
+import { PAGE_GRID, pageRect } from './pageFlow';
 import { readPicture } from './pictures';
 
 const grid = { width: 342, gap: 12, row: 24 };
@@ -71,7 +71,7 @@ test('snapping off keeps the place, on again it goes to the grid', () => {
   assert.equal(patchPictureLine(moved, snapPatch(choice(moved))), line);
 });
 
-const onPage = (line: string, columns = '2', rect = { x: 36, y: 96, width: 216, height: 144 }): PictureChoice => ({
+const onPage = (line: string, columns = '2', rect = { x: 36, y: 96, width: 219, height: 144 }): PictureChoice => ({
   ...choice(line),
   grid: PAGE_GRID,
   paper: { page: 2, rect, columns },
@@ -84,14 +84,26 @@ const onPageAfter = (line: string, path: string, columns?: string) => {
 test('on fixed pages a picture gets a page and a row once it has text beside it', () => {
   const placed = '![a :: page:2, col:1, span:3, row:5, rows:6](u)';
   assert.equal(onPageAfter('![a](u)', 'wrap/beside', '1'), '![a :: col:1, span:3, rows:6, page:2, row:5, wrap:box](u)');
-  // One that fills its column moves between the two, so that both have text beside it
-  assert.equal(onPageAfter('![a](u)', 'wrap/beside', '2'), '![a :: col:3, span:2, rows:4, page:2, row:5, wrap:box](u)');
   assert.equal(onPageAfter(placed, 'wrap/outline', '1'), '![a :: page:2, col:1, span:3, row:5, rows:6, wrap:outline](u)');
   assert.equal(onPageAfter(placed.replace('rows:6', 'rows:6, wrap:outline'), 'wrap/jump'), placed);
-  // Nothing fits beside a picture as wide as the page
+});
+
+test('on fixed pages Wrap never changes the size of a picture', () => {
   const wide = '![a :: page:1, col:1, span:6, row:3, rows:12](u)';
-  assert.equal(onPageAfter(wide, 'wrap/beside', '1'), '![a :: page:1, col:4, span:3, row:3, rows:6, wrap:box](u)');
-  assert.equal(onPageAfter(wide, 'wrap/beside', '2'), '![a :: page:1, col:3, span:2, row:3, rows:4, wrap:box](u)');
+  const wrapped = (line: string, columns: string, option = 'beside') => pickPicture(onPage(line, columns), 'wrap', option);
+  for (const columns of ['1', '2', '3', '62/38']) {
+    assert.equal(onPageAfter(wide, 'wrap/beside', columns), wide.replace(']', ', wrap:box]'));
+    // Nothing fits beside a picture as wide as the page, so that is said
+    assert.match(wrapped(wide, columns).notice!, /No room/);
+    assert.match(wrapped('![a](u)', columns).notice ?? '', /^$/);
+  }
+  assert.equal(wrapped(wide, '1', 'jump').notice, undefined);
+  // Not on the grid and without rows: still where and as large as it is shown
+  const rect = { x: 45, y: 100, width: 210, height: 131 };
+  const line = after('![a](u)', pickPicture(onPage('![a](u)', '1', rect), 'wrap', 'beside').ops);
+  const { col, span, row, rows } = readPicture(line)!;
+  const shown = pageRect({ col, span, row, rows: rows! });
+  for (const key of ['x', 'y', 'width', 'height'] as const) assert.ok(Math.abs(shown[key] - rect[key]) < 0.5, key);
 });
 
 test('only fixed pages offer text along the outline', () => {

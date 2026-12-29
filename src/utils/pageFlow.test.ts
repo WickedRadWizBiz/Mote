@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  Obstacle, PAGE, TEXT_HEIGHT, bandsForColumn, columnBox, columnsPerPage, fitPages, freePlaceOnPage, pageCount, pagePlaceFor, pageRect, textWidth,
+  Obstacle, PAGE, TEXT_HEIGHT, bandsForColumn, columnBox, columnsPerPage, fitPages, freePlaceOnPage, pageCount, pagePlaceFor, pageRect, textWidth, typingScale, zoomPages,
 } from './pageFlow';
 import { outlineFromAlpha } from './outline';
 
@@ -140,4 +140,23 @@ test('two pages are shown side by side on wide and sideways screens', () => {
   assert.ok(phone.spread <= 390 && phone.scale >= 0.7);
   const desk = fitPages(1280, 800);
   assert.ok(desk.top + PAGE.height * desk.scale <= 800, 'the whole page is in view');
+});
+
+test('a phone held sideways shows two whole pages with room for the bar beside them', () => {
+  for (const [width, height] of [[844, 390], [740, 360], [667, 375], [932, 430], [600, 440]]) {
+    const { scale, spread, side, top } = fitPages(width, height);
+    assert.ok(top >= 0 && top + PAGE.height * scale <= height, `${width}x${height} in height`);
+    assert.ok(side >= 72 && Math.abs(2 * side + spread - width) < 0.01, `${width}x${height} in width`);
+  }
+});
+
+test('while typing, pages get as large as the text needs, and never smaller', () => {
+  const fit = fitPages(390, 844, 48);
+  const scale = typingScale(19, fit.scale);
+  assert.ok(19 * scale >= 16 && 19 * scale < 17);
+  assert.equal(typingScale(46, fit.scale), fit.scale, 'a headline can be read already');
+  const zoomed = zoomPages(fit, scale, 390, 844, 48);
+  assert.equal(zoomed.perView, fit.perView);
+  assert.equal(zoomed.spread, PAGE.width * scale);
+  assert.equal(zoomPages(fit, fit.scale, 390, 844, 48).top, fit.top);
 });

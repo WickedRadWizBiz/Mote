@@ -31,7 +31,8 @@ interface PageViewProps {
   sections: Section[];
   blocks: Block[]; // Of the whole note
   parsedDoc: ParsedDocument;
-  sheet: StyleSheet;
+  sheetOf: (block: Block) => StyleSheet;
+  letters: number; // Of the body style
   guides: string;
   isFogged: boolean;
   photos: Photos;
@@ -69,7 +70,7 @@ const PaperGrid: React.FC<{ guide: GridGuide }> = ({ guide }) => (
 );
 
 export const PageView: React.FC<PageViewProps> = (props) => {
-  const { pages, sections, blocks, parsedDoc, sheet, photos, palette, selectedId } = props;
+  const { pages, sections, blocks, parsedDoc, sheetOf, photos, palette, selectedId } = props;
   const { view, fit, starts, layouts, total } = pages;
   const { scale, perView, spread, side, top } = fit;
 
@@ -135,7 +136,7 @@ export const PageView: React.FC<PageViewProps> = (props) => {
 
   const backdropSrc = photos.src(parsedDoc.backdropAssets[0]?.url ?? '');
   const lastId = blocks[blocks.length - 1]?.id;
-  const capBlock = blocks.find((block) => block.kind === 'text' && hasDropCap(blocks, block, { ...resolveText(sheet, block.attrsLine), dropCap: null }));
+  const capBlock = blocks.find((block) => block.kind === 'text' && hasDropCap(blocks, block, { ...resolveText(sheetOf(block), block.attrsLine), dropCap: null }));
 
   const drawBlock = (section: number) => (block: Block, flow: FlowText) => {
     if (block.kind === 'mask') {
@@ -154,7 +155,7 @@ export const PageView: React.FC<PageViewProps> = (props) => {
         key={block.id}
         id={block.id}
         text={block.text}
-        look={resolveText(sheet, block.attrsLine)}
+        look={resolveText(sheetOf(block), block.attrsLine)}
         hasDropCap={false}
         flow={flow}
         isLoose={false}
@@ -171,7 +172,7 @@ export const PageView: React.FC<PageViewProps> = (props) => {
     <>
       {parsedDoc.depthSplitAssets.length > 0 && (
         <div className="page-block page-depth">
-          <DepthSplitLayer parsedDoc={parsedDoc} palette={palette} photos={photos} tracking={sheet.body.letters} />
+          <DepthSplitLayer parsedDoc={parsedDoc} palette={palette} photos={photos} tracking={props.letters} />
         </div>
       )}
       {parsedDoc.clippedSections.map((clip, i) => (
@@ -189,9 +190,11 @@ export const PageView: React.FC<PageViewProps> = (props) => {
 
   const spreads = Array.from({ length: Math.ceil(total / perView) }, (_, i) => i);
   const height = PAGE.height * scale;
+  // While the pages are larger, the room below stays the same, or they would move when the keyboard goes
+  const room = pages.isZoomed ? Math.max(props.room, view.height / 2) : props.room;
 
   return (
-    <div className="pages" style={{ width: 2 * side + spreads.length * spread, height: top + height + BELOW + BAR + props.room }}>
+    <div className="pages" style={{ width: 2 * side + spreads.length * spread, height: pages.isSideways && !pages.isZoomed ? view.height : top + height + BELOW + BAR + room }}>
       <div className="pages-header" style={{ width: Math.min(view.width, Math.max(spread, 340)), left: Math.max(0, (view.width - Math.max(spread, 340)) / 2), paddingTop: view.inset + 10 }}>
         {props.header}
       </div>
@@ -199,7 +202,7 @@ export const PageView: React.FC<PageViewProps> = (props) => {
         <div key={i} className="pages-stop" style={{ left: side + i * spread, width: spread }} />
       ))}
 
-      <div data-strip className="pages-strip" style={{ left: side, top, width: total * PAGE.width, height: PAGE.height, transform: `scale(${scale})` }}>
+      <div data-strip className="pages-strip" style={{ left: side, top, width: total * PAGE.width, height: PAGE.height, transform: `scale(${scale})`, '--scale': scale } as React.CSSProperties}>
         {spreads.map((i) => {
           const pagesHere = Math.min(perView, total - i * perView);
           return <div key={i} className="paper-shadow" style={{ left: i * perView * PAGE.width + TRIM, width: pagesHere * PAGE.width - 2 * TRIM }} />;
@@ -245,7 +248,7 @@ export const PageView: React.FC<PageViewProps> = (props) => {
             pages={layouts[section].pages}
             placed={placed.filter((item) => item.section === section).map(({ picture }) => ({ page: picture.page! - 1 }))}
             obstacles={obstaclesOf(section)}
-            sheet={sheet}
+            sheetOf={sheetOf}
             dropCapId={capBlock?.id ?? null}
             top={section === 0 ? topLayers : null}
             onLayout={pages.report}

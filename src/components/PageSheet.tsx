@@ -26,7 +26,7 @@ export type Sheet =
 
 interface PageSheetProps {
   sheet: Sheet;
-  page: PageLook; // Of the section in view
+  page: PageLook; // Of the section of the active page
   fixed: SheetPages | null; // null while the note scrolls
   description: string; // Of the picture, or the words of the mask
   raw: string;

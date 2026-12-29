@@ -55,6 +55,7 @@ export const TextBlock: React.FC<TextBlockProps> = ({ id, text, look, hasDropCap
   return (
     <EditableParagraph
       data-block={id}
+      data-cap={flow?.hasCap || undefined}
       text={text}
       onTextChange={(next) => onTextChange(id, next)}
       onDone={() => onDone(id)}

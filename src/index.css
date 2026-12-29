@@ -87,12 +87,27 @@ body, [contenteditable="true"], textarea, p {
   .mote-mask {
     -webkit-user-select: none;
     user-select: none;
+  }
+
+  .mote-page {
     -webkit-touch-callout: none;
   }
 }
 
 ::highlight(mote-choice) {
   background-color: rgba(226, 184, 135, 0.6);
+}
+
+/* The same without highlights. It lies over the letters, so it is lighter */
+.mote-choice-boxes span {
+  position: absolute;
+  z-index: 21;
+  background-color: rgba(226, 184, 135, 0.4);
+  pointer-events: none;
+}
+
+[data-theme="night"] .mote-choice-boxes span {
+  background-color: rgba(96, 126, 178, 0.4);
 }
 
 [data-theme="night"] ::highlight(mote-choice) {
@@ -323,6 +338,8 @@ body, [contenteditable="true"], textarea, p {
   scrollbar-width: none;
 }
 
+.mote-page[data-zoomed] { scroll-snap-type: none; }
+
 .mote-page[data-fixed]::-webkit-scrollbar { display: none; }
 
 .pages { position: relative; }
@@ -423,7 +440,14 @@ body, [contenteditable="true"], textarea, p {
 .page-flow > * { pointer-events: auto; }
 .page-flow > .flow-spacer { pointer-events: none; }
 
+/* The columns begin at the top of the page too, with nothing in them there. Taps are for the head. */
+.page-head > :is(.mote-text, .page-block) {
+  position: relative;
+  z-index: 1;
+}
+
 .page-flow .mote-text {
+  text-wrap: pretty; /* No word alone on a last line, where the browser can */
   transition: none;
   orphans: 2;
   widows: 2;
@@ -436,7 +460,7 @@ body, [contenteditable="true"], textarea, p {
 .page-cap::first-letter {
   -webkit-initial-letter: 3;
   initial-letter: 3;
-  margin-left: calc(0.25px - var(--cap)); /* Without any width, the letter would fit into a closed band */
+  margin-left: calc(0.5px - var(--cap)); /* Without any width, the letter would fit into a closed band */
   margin-right: 8px;
   font-weight: 400;
   color: var(--drop-cap-color);
@@ -446,6 +470,12 @@ body, [contenteditable="true"], textarea, p {
   background-image: linear-gradient(currentColor, currentColor);
   -webkit-background-clip: text;
   background-clip: text;
+}
+
+.cap-probe {
+  left: 0;
+  width: 2000px;
+  visibility: hidden;
 }
 
 /* A block of its own between the paragraphs takes the room that the margins leave */
@@ -470,6 +500,112 @@ body, [contenteditable="true"], textarea, p {
 
 .page-depth > div { max-width: none; padding: 0; }
 .page-depth h1 { font-size: 60px; line-height: 1; }
+
+/* Lines, handles and what can be hit are as large on the screen on pages of every size */
+.pages-strip .picture-box::before {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc(50% - 24.5px / var(--scale)));
+}
+
+.pages-strip .picture-select {
+  outline-width: calc(3px / var(--scale));
+  outline-offset: calc(-1px / var(--scale));
+}
+
+/* On a small picture they stand below it and apart, so that it can still be moved */
+.pages-strip .picture-handle {
+  bottom: min(calc(-24.5px / var(--scale)), calc(50% - 49px / var(--scale)));
+  width: calc(49px / var(--scale));
+  height: calc(49px / var(--scale));
+}
+
+.pages-strip .picture-handle::after {
+  inset: calc(10.5px / var(--scale));
+  border-width: calc(3px / var(--scale));
+}
+
+.pages-strip .picture-handle[data-handle="left"] { left: min(calc(-24.5px / var(--scale)), calc(50% - 49px / var(--scale))); }
+.pages-strip .picture-handle[data-handle="right"] { right: min(calc(-24.5px / var(--scale)), calc(50% - 49px / var(--scale))); }
+
+/* A phone held sideways: the pages from top to bottom, the bar beside them and the top bar put away */
+[data-top-hidden] header { visibility: hidden; }
+
+[data-sideways] .pages-header {
+  visibility: hidden;
+  top: 0;
+  background: var(--desk);
+}
+
+[data-sideways][data-top-shown] .pages-header {
+  visibility: visible;
+  height: 44px;
+  margin-bottom: -44px;
+  transform: translateY(48px);
+}
+
+.side-room {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 35;
+  width: calc(var(--side) - 8px);
+  background: var(--desk);
+  box-shadow: 4px 0 6px var(--desk);
+  pointer-events: none; /* A swipe may begin here */
+}
+
+.side-room button {
+  display: grid;
+  place-items: center;
+  width: min(100%, 88px);
+  height: 64px;
+  color: var(--control-ink);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.side-room svg {
+  width: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-sideways] .mote-bar {
+  inset: 0 0 0 auto;
+  grid-template-columns: 1fr;
+  align-content: space-evenly;
+  justify-items: end;
+  pointer-events: none;
+  width: calc(var(--side) - 8px);
+  padding: 0 env(safe-area-inset-right) 0 0;
+  background: var(--desk);
+  box-shadow: -4px 0 6px var(--desk);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+[data-sideways][data-top-shown] :is(.mote-bar, .side-room) { top: 48px; }
+
+[data-sideways] .mote-bar button:nth-child(n) {
+  width: min(100%, 96px);
+  height: auto;
+  min-height: 64px;
+  pointer-events: auto;
+  padding: 0 4px;
+  font-size: 15px;
+  text-align: center;
+  white-space: normal;
+}
+
+[data-sideways] .mote-bar-count { display: block; margin: 4px 0 0; }
+
+/* While typing there the text has the whole width */
+[data-sideways][data-zooming] .mote-bar { visibility: hidden; }
+[data-sideways] .text-actions { bottom: max(8px, calc(var(--keyboard) + 8px)); }
+[data-sideways] .mote-notice { bottom: max(14px, calc(var(--keyboard) + 14px)); }
 
 /* The part of the screen beside the pages */
 .turn-button {
@@ -700,15 +836,64 @@ body, [contenteditable="true"], textarea, p {
 .mote-bar button:active { color: var(--accent); }
 .mote-bar button[data-dim] { opacity: 0.45; }
 
+/* Cut, Copy and Paste, above the bottom bar or the keyboard */
+.text-actions {
+  position: fixed;
+  bottom: max(calc(64px + env(safe-area-inset-bottom)), calc(var(--keyboard) + 8px));
+  left: 50%;
+  z-index: 41;
+  display: flex;
+  border-radius: 24px;
+  background: #1e1b18;
+  color: #fffaf2;
+  transform: translateX(-50%);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  animation: fade-in 160ms ease-out;
+}
+
+[data-theme="night"] .text-actions {
+  background: #e4e1da;
+  color: #171b22;
+}
+
+.text-actions button {
+  min-width: 76px;
+  height: 48px;
+  padding: 0 18px;
+  font: 500 16px/1 'Plus Jakarta Sans', system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+[data-actions] .mote-notice {
+  margin-bottom: 52px;
+}
+
 .mote-notice {
   position: fixed;
   bottom: max(calc(76px + env(safe-area-inset-bottom)), calc(var(--keyboard) + 14px));
   left: 50%;
   z-index: 55;
+  width: max-content;
+  text-align: center;
+  white-space: normal;
   padding: 12px 24px;
   transform: translateX(-50%);
+  text-overflow: clip;
+  text-wrap: balance;
   animation: fade-in 260ms ease-out;
 }
+
+/* Out of the way of the line that is being typed */
+.mote-notice[data-at="top"] {
+  top: 60px;
+  bottom: auto;
+  margin-bottom: 0;
+}
+
+[data-sideways] .mote-notice[data-at="top"] { top: 10px; }
 
 .sheet-root {
   position: fixed;
@@ -859,6 +1044,13 @@ body, [contenteditable="true"], textarea, p {
 
 .page-thumb[aria-current] { color: var(--accent); font-weight: 700; }
 .page-thumb[aria-current] .page-window { box-shadow: 0 0 0 3px var(--accent); }
+
+.page-name {
+  padding: 2px 0 10px;
+  font-size: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 
 .page-actions {
   display: grid;
@@ -1174,7 +1366,7 @@ body, [contenteditable="true"], textarea, p {
   .shape-line > span { inset: 0 calc(50% - var(--thickness) / 2); }
 }
 
-:is(.mote-bar, .sheet, .fill-panel) button:focus-visible {
+:is(.mote-bar, .text-actions, .sheet, .fill-panel) button:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: -3px;
 }

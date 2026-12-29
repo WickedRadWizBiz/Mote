@@ -212,6 +212,9 @@ const MIN_LANDSCAPE = 560;
 const TURN_BUTTONS = 56; // Beside the pages on a wide screen
 const MIN_SCALE = { 1: 0.7, 2: 0.8 }; // Smaller is hard to read. The page scrolls up and down instead
 
+const BESIDE_SPREAD = 72; // On a phone held sideways, the bar stands here
+const LOW = 500; // A wide view lower than this is a phone held sideways
+
 export interface PageFit {
   scale: number;
   perView: 1 | 2;
@@ -220,13 +223,34 @@ export interface PageFit {
   top: number; // From the top of the view to the page
 }
 
+/** A phone held sideways: too low for bars above and below the pages. */
+export const isSideways = (width: number, height: number): boolean => width >= MIN_LANDSCAPE && height < LOW;
+
 /** How pages are shown in a view: two side by side when it is wide, and whole when that stays readable. */
 export function fitPages(width: number, height: number, headRoom = 0): PageFit {
+  if (isSideways(width, height)) {
+    const scale = Math.max(0.1, Math.min((height - 8) / PAGE.height, (width - 2 * BESIDE_SPREAD) / (2 * PAGE.width)));
+    const spread = 2 * PAGE.width * scale;
+    return { scale, perView: 2, spread, side: (width - spread) / 2, top: headRoom + Math.max(0, (height - PAGE.height * scale) / 2) };
+  }
   const perView = width >= WIDE || (width > height && width >= MIN_LANDSCAPE) ? 2 : 1;
   const byWidth = (width - (width >= WIDE ? 2 * TURN_BUTTONS : 0)) / (perView * PAGE.width);
   const byHeight = (height - HEADER - BELOW) / PAGE.height;
   const scale = Math.max(0.1, Math.min(byWidth, Math.max(byHeight, MIN_SCALE[perView])));
-  const spread = perView * PAGE.width * scale;
-  const free = height - HEADER - BELOW - PAGE.height * scale;
-  return { scale, perView, spread, side: Math.max(0, (width - spread) / 2), top: HEADER + headRoom + Math.max(0, free / 2) };
+  return placed(scale, perView, width, height, HEADER, headRoom);
 }
+
+function placed(scale: number, perView: 1 | 2, width: number, height: number, header: number, headRoom: number): PageFit {
+  const spread = perView * PAGE.width * scale;
+  const free = height - header - BELOW - PAGE.height * scale;
+  return { scale, perView, spread, side: Math.max(0, (width - spread) / 2), top: header + headRoom + Math.max(0, free / 2) };
+}
+
+/** The same pages shown larger, so that what is being typed can be read. */
+export const zoomPages = (fit: PageFit, scale: number, width: number, height: number, headRoom = 0): PageFit =>
+  placed(scale, fit.perView, width, height, isSideways(width, height) ? BELOW : HEADER, headRoom);
+
+const READABLE = 16.02; // px on the screen, so that rounding never goes below 16. A single column still fits a phone
+
+/** How large pages must be shown while text of this size is typed. */
+export const typingScale = (fontSize: number, scale: number): number => Math.max(scale, Math.min(1.7, READABLE / fontSize));

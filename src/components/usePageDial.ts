@@ -19,11 +19,12 @@ export type DialTarget = Opened & PageTarget;
 
 interface PageDialOptions {
   editor: NoteEditor;
-  sheet: StyleSheet;
-  savedSheet: StyleSheet; // Without a change that is still being made
+  sheetOf: (id: string) => StyleSheet; // For a block
+  savedSheetOf: (id: string) => StyleSheet; // Without a change that is still being made
   pageOf: (section: number) => PageLook;
   content: RefObject<HTMLElement | null>;
   onCommand: (command: DialCommand, target: DialTarget) => void;
+  onNotice: (text: string) => void;
 }
 
 export interface PageDial {
@@ -40,17 +41,17 @@ export interface PageDial {
 }
 
 /** Connects the dial to the note: what it is open for, what it offers and what a choice changes. */
-export function usePageDial({ editor, sheet, savedSheet, pageOf, content, onCommand }: PageDialOptions): PageDial {
+export function usePageDial({ editor, sheetOf, savedSheetOf, pageOf, content, onCommand, onNotice }: PageDialOptions): PageDial {
   const [target, setTarget] = useState<DialTarget | null>(null);
 
   const section = target?.kind === 'page' ? (target.spot?.section ?? 0) : 0;
 
-  const savedText = () => (target?.kind === 'text' ? textChoiceOf(editor.note, savedSheet, target) : null);
+  const savedText = () => (target?.kind === 'text' ? textChoiceOf(editor.note, savedSheetOf(target.id), target) : null);
 
   const menuNow = (): DialMenu | null => {
     if (target?.kind === 'page') return pageMenu(pageOf(section));
     if (target?.kind === 'text') {
-      const choice = textChoiceOf(editor.shown, sheet, target);
+      const choice = textChoiceOf(editor.shown, sheetOf(target.id), target);
       return choice && textMenu(choice);
     }
     if (target?.kind === 'mask') {
@@ -83,8 +84,9 @@ export function usePageDial({ editor, sheet, savedSheet, pageOf, content, onComm
   };
 
   const pick: PageDial['pick'] = (item, option = '') => {
-    const { ops, command } = resultOf(item, option);
+    const { ops, command, notice } = resultOf(item, option);
     if (ops) editor.apply(ops, `dial/${item}/${option}`);
+    if (notice) onNotice(notice);
     if (command === 'widen' || command === 'narrow') {
       changeScope(command === 'widen');
       return 'stays';

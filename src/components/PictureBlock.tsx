@@ -67,9 +67,10 @@ function columnBoxStyle({ rows, span }: Picture): React.CSSProperties {
 
 const blendsWithPage = ({ layer, shape }: Picture) => layer === 'over' || shape !== null;
 
-function frameStyle(picture: Picture): React.CSSProperties {
+function frameStyle(picture: Picture, isPlaced: boolean): React.CSSProperties {
   return {
-    zIndex: picture.layer === 'under' ? -1 : picture.layer === 'over' ? 10 : undefined,
+    // On a fixed page, the head of a section lies over the empty top of its columns, and pictures lie over the head
+    zIndex: picture.layer === 'under' ? -1 : picture.layer === 'over' ? 10 : isPlaced ? 2 : undefined,
     borderRadius: picture.round === 'full' ? '50%' : picture.round || undefined,
     opacity: picture.dim ? (100 - picture.dim) / 100 : undefined,
     // Shapes and pictures in front of the text blend with it, other pictures with the paper
@@ -147,7 +148,7 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
           className="picture-frame"
           data-shape={shape ?? undefined}
           data-missing={isMissing || undefined}
-          style={frameStyle(picture)}
+          style={frameStyle(picture, typeof paper === 'object')}
         >
           {shape && <Shape picture={picture} />}
           {isMissing ? (

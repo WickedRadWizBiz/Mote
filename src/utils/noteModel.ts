@@ -19,7 +19,7 @@ import {
 import { getHeadingLevel } from './inlineMarkdown';
 import { parseMoteMarkdown, splitProseSource } from './markdownParser';
 import { readPicture } from './pictures';
-import { RangePatch, patchRange } from './richText';
+import { RangePatch, copyRange, patchRange, plainText, removeRange } from './richText';
 
 export interface Block {
   id: string;
@@ -43,6 +43,9 @@ export type NoteOp =
   | { type: 'insert'; beforeId: string | null; source: string; section?: number }
   | { type: 'move'; id: string; beforeId: string | null; section?: number }
   | { type: 'remove'; id: string }
+  // At a visible character. joinText puts a paragraph at the end of the one before it
+  | { type: 'split'; id: string; at: number }
+  | { type: 'joinText'; id: string }
   | { type: 'mask'; ref: string; patch?: AttrPatch; words?: string }
   | { type: 'moveMask'; ref: string; by: 1 | -1 }
   | { type: 'removeMask'; ref: string }
@@ -345,6 +348,10 @@ export function applyOp(note: Note, op: NoteOp): Note {
       return joinSection(note, op.section);
     case 'remove':
       return removeBlock(note, op.id);
+    case 'split':
+      return splitText(note, op.id, op.at);
+    case 'joinText':
+      return joinText(note, op.id);
     case 'mask':
       return changeMask(note, op.ref, op.patch ?? {}, op.words);
     case 'moveMask':
@@ -354,12 +361,52 @@ export function applyOp(note: Note, op: NoteOp): Note {
   }
 }
 
+const isEmptyText = ({ kind, text }: Block) => kind === 'text' && !text.trim();
+
+/** Enter: what follows the cursor becomes the next paragraph. It may be empty until typing is over. */
+function splitText(note: Note, id: string, at: number): Note {
+  const index = indexOf(note, id);
+  const block = note.blocks[index];
+  if (block?.kind !== 'text') return note;
+  const length = plainText(block.text).length;
+  const above = removeRange(block.text, at, length);
+  const below = at >= length ? '' : copyRange(block.text, at, length).replace(/^#{1,6}\s+/, '');
+  const space = below.match(/^\s*/)![0];
+  const { style } = parseTextLine(block.attrsLine);
+  // A headline or byline is followed by plain text, and a drop cap starts one paragraph only
+  const attrsLine = !block.attrsLine || style === 'headline' || style === 'byline' ? '' : patchTextLine(block.attrsLine, { dropcap: null });
+  const parts: Block[] = [{ ...block, text: above + space }, { id: newId(), kind: 'text', attrsLine, text: below.slice(space.length) }];
+  return {
+    blocks: [...note.blocks.slice(0, index), ...parts, ...note.blocks.slice(index + 1)],
+    gaps: [...note.gaps.slice(0, index + 1), '\n\n', ...note.gaps.slice(index + 1)],
+  };
+}
+
+/** The paragraph right before a block, when nothing but blank lines is between them. */
+export function textBefore(note: Note, id: string): Block | null {
+  const index = indexOf(note, id);
+  const before = note.blocks[index - 1];
+  return before?.kind === 'text' && note.blocks[index].kind === 'text' && !note.gaps[index].trim() ? before : null;
+}
+
+function joinText(note: Note, id: string): Note {
+  const [index, before] = [indexOf(note, id), textBefore(note, id)];
+  if (!before) return note;
+  // Spaces that ended the first paragraph are part of the gap once the note was read again
+  const text = before.text + note.gaps[index].match(/^[ \t]*/)![0] + note.blocks[index].text.replace(/^#{1,6}\s+/, '');
+  const joined = updateBlock(note, before.id, (block) => ({ ...block, text }));
+  return { blocks: joined.blocks.filter((block) => block.id !== id), gaps: note.gaps.filter((_, i) => i !== index) };
+}
+
 /**
  * Reads the note again after typing in one block. If that made several paragraphs, the new ones take
  * over its look, except that a headline or byline is followed by plain text.
  */
 export function settleNote(note: Note, id: string): Note {
   const block = note.blocks[indexOf(note, id)];
+  // A paragraph that was just started is not in the source yet, and the note is read once typing in it is over
+  if (note.blocks.some((other) => other.id !== id && isEmptyText(other))) return note;
+  if (block && isEmptyText(block) && textBefore(note, id)) return parseNote(joinNote(removeBlock(note, id)), note);
   if (!block?.attrsLine) return parseNote(joinNote(note), note);
   if (!block.text.trim()) return parseNote(joinNote(updateBlock(note, id, (b) => ({ ...b, attrsLine: '' }))), note);
 

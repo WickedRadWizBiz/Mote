@@ -24,6 +24,7 @@ export interface FlowText {
   isIndented: boolean;
   spaceBelow: number;
   capWidth: number | null; // null: no drop cap
+  hasCap?: boolean; // Also when there is no room for it
 }
 
 interface SectionFlowProps {
@@ -34,7 +35,7 @@ interface SectionFlowProps {
   pages: number;
   placed: { page: number }[]; // Pictures that have a place, which need their page also without text
   obstacles: Obstacle[];
-  sheet: StyleSheet;
+  sheetOf: (block: Block) => StyleSheet;
   dropCapId: string | null; // The paragraph that starts the note, see hasDropCap
   top: React.ReactNode; // Older layers at the top of the note
   children: (block: Block, text: FlowText) => React.ReactNode;
@@ -49,7 +50,7 @@ interface Measured {
 const MAX_PASSES = 6;
 const MAX_HEAD = TEXT_HEIGHT - 5 * ROW; // Leaves some lines for the text below it
 const CAP_LINES = 3;
-const CAP_GAP = 8;
+const BESIDE_CAP = 64; // Where less than this is left for words in the column, there is no drop cap
 
 /** Older browsers can't lower a first letter without a float, and floats would send it to the last page. */
 const hasInitialLetter = () => CSS.supports('initial-letter', '3') || CSS.supports('-webkit-initial-letter', '3');
@@ -71,38 +72,108 @@ const isPlainBody = (block: Block | undefined) => block?.kind === 'text' && (sty
 const SPACE_BELOW: Record<StyleName, number> = { headline: 12, byline: 18, intro: 18, body: 24, quote: 24, caption: 24 };
 
 /** Paragraphs that follow each other are told apart by an indent, everything else by a free line. */
-function flowText(blocks: Block[], at: number, sheet: StyleSheet, capWidth: number | null): FlowText {
+function flowText(blocks: Block[], at: number, sheetOf: SectionFlowProps['sheetOf'], capWidth: number | null): FlowText {
   const [before, block, after] = [blocks[at - 1], blocks[at], blocks[at + 1]];
-  const { align } = resolveText(sheet, block.attrsLine);
+  const { align } = resolveText(sheetOf(block), block.attrsLine);
   const isBody = isPlainBody(block);
   const isHeading = getHeadingLevel(block.text) > 0 && !styleOf(block);
   return {
-    isIndented: isBody && isPlainBody(before) && capWidth === null && (align === 'left' || align === 'justify'),
+    isIndented: isBody && isPlainBody(before) && (capWidth === null || capWidth < 0) && (align === 'left' || align === 'justify'),
     spaceBelow: isBody && isPlainBody(after) ? 0 : isHeading ? 6 : SPACE_BELOW[styleOf(block) ?? 'body'],
-    capWidth,
+    capWidth: capWidth !== null && capWidth < 0 ? null : capWidth,
+    hasCap: capWidth !== null,
   };
 }
 
-/** The part of a paragraph that is drawn as a drop cap: its first letter with the quotes before it. */
-function firstLetter(el: HTMLElement): { cap: DOMRect; next: DOMRect } | null {
+// What browsers draw as the first letter: the quotes before it and the marks right after it belong to it
+const FIRST_LETTER = /^[\s\p{P}]*(?:[\p{L}\p{N}]\p{M}*|\S)[\p{Ps}\p{Pe}\p{Pi}\p{Pf}\p{Po}]*/u;
+
+/** Where the text goes on after a drop cap. */
+function afterCap(el: HTMLElement): DOMRect | null {
   const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (node) => (node.parentElement!.classList.contains('md-mark') ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT)).nextNode();
-  const length = text?.nodeValue?.match(/^[\s\p{P}]*[\p{L}\p{N}]/u)?.[0].length;
+  const length = text?.nodeValue?.match(FIRST_LETTER)?.[0].length;
   if (!text || !length) return null;
   const range = document.createRange();
-  range.setStart(text, 0);
-  range.setEnd(text, length);
-  const cap = range.getBoundingClientRect();
-  range.setStart(text, length);
-  range.setEnd(text, Math.min(text.nodeValue!.length, length + 1));
-  return { cap, next: range.getClientRects()[0] ?? cap };
+  range.setStart(text, Math.min(length, text.nodeValue!.length - 1));
+  range.setEnd(text, Math.min(length + 1, text.nodeValue!.length));
+  return range.getClientRects()[0] ?? null;
+}
+
+/** The room of a drop cap: 0 until it is measured, less than that when it has none. */
+const capRoom = (cap: Cap | undefined) => (!cap ? 0 : cap.height > 0 ? cap.width : -1);
+
+/** Where the text after a picture behind or over it begins. A paragraph starts higher than its first line when a head or a picture is above it. */
+function lineAfter(el: HTMLElement, scale: number): { left: number; top: number } {
+  let next = el.nextElementSibling;
+  while (next?.matches('[data-loose]')) next = next.nextElementSibling;
+  if (!next?.matches('.mote-text')) return (next ?? el).getBoundingClientRect();
+  const range = document.createRange();
+  range.selectNodeContents(next);
+  // The box of a drop cap is not on the line it begins
+  const line = (next.matches('.page-cap') ? afterCap(next as HTMLElement) : null) ?? [...range.getClientRects()].find(({ width }) => width > 0);
+  if (!line) return next.getClientRects()[0] ?? next.getBoundingClientRect();
+  const lineHeight = parseFloat(getComputedStyle(next).lineHeight) * scale;
+  return { left: line.left, top: line.top + line.height / 2 - lineHeight / 2 };
+}
+
+/** Paragraphs with lines that a picture makes shorter. */
+function besidePictures(flow: HTMLElement, bands: Band[][], boxWidth: number): string[] {
+  const box = flow.getBoundingClientRect();
+  const scale = box.width / flow.offsetWidth;
+  const short = bands.map((column) => {
+    let y = 0;
+    return column.flatMap(({ height, left, right }) => {
+      const from = y;
+      y += height;
+      const isShort = left < boxWidth && (left > PAGE.side || right > PAGE.side);
+      return isShort ? [[from, y]] : [];
+    });
+  });
+  return [...flow.querySelectorAll<HTMLElement>('.mote-text[data-block]')].flatMap((el) => {
+    const isBeside = [...el.getClientRects()].some((part) => {
+      const [top, bottom] = [(part.top - box.top) / scale, (part.bottom - box.top) / scale];
+      return short[Math.floor((part.left - box.left) / scale / boxWidth + 0.02)]?.some(([from, to]) => from < bottom - 1 && to > top + 1);
+    });
+    return isBeside ? [el.dataset.block!] : [];
+  });
+}
+
+const widths = new Map<string, number>();
+
+/**
+ * How wide a drop cap is with the space after it. Browsers cut the letter to its ink, which only shows
+ * in where the text goes on, so a copy is measured beside no other text.
+ */
+function widthOfCap(el: HTMLElement): number {
+  const { fontSize, lineHeight, fontWeight, fontStyle, letterSpacing } = el.style;
+  const key = [fontSize, lineHeight, fontWeight, fontStyle, letterSpacing, el.dataset.editing, el.innerHTML.slice(0, 80)].join();
+  const known = widths.get(key);
+  if (known !== undefined) return known;
+  const probe = document.createElement('div');
+  probe.className = 'page-flow cap-probe';
+  const copy = el.cloneNode(true) as HTMLElement;
+  for (const name of ['data-block', 'contenteditable', 'tabindex']) copy.removeAttribute(name);
+  copy.classList.add('page-cap');
+  copy.style.setProperty('--cap', '0.5px'); // Its margin is then 0
+  copy.style.textAlign = 'left';
+  copy.style.textIndent = '0';
+  probe.append(copy);
+  el.closest('.page-section')!.append(probe);
+  const [box, next] = [probe.getBoundingClientRect(), afterCap(copy)];
+  const width = next ? Math.floor((next.left - box.left) / (box.width / probe.offsetWidth)) : 0;
+  probe.remove();
+  if (widths.size > 200) widths.clear();
+  widths.set(key, width);
+  return width;
 }
 
 export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
-  const { index, blocks, columns, start, pages, obstacles, sheet, top, onLayout } = props;
+  const { index, blocks, columns, start, pages, obstacles, sheetOf, top, onLayout } = props;
   const flowRef = useRef<HTMLDivElement | null>(null);
   const headRef = useRef<HTMLDivElement | null>(null);
   const [measured, setMeasured] = useState<Measured>({ head: 0, caps: {} });
   const passes = useRef(0);
+  const [, setLoaded] = useState(0);
 
   // Headline, byline and intro run across all columns, and so do the older layers above them
   const isSplit = columnsPerPage(columns) > 1;
@@ -129,7 +200,8 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
     const flow = flowRef.current!;
     const box = flow.getBoundingClientRect();
     const scale = box.width / flow.offsetWidth;
-    const columnAt = (left: number) => Math.floor((left - box.left) / scale / boxWidth + 0.02);
+    const anyColumnAt = (left: number) => Math.max(0, Math.floor((left - box.left) / scale / boxWidth + 0.02));
+    const columnAt = (left: number) => Math.min(count - 1, anyColumnAt(left));
 
     const tooLow = [...(headRef.current?.querySelectorAll<HTMLElement>(':scope > [data-block]') ?? [])].findIndex((el) => (el.getBoundingClientRect().bottom - box.top) / scale > MAX_HEAD);
     if (tooLow >= 0) return setTall({ key: headKey, headed: tooLow });
@@ -138,38 +210,50 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
     const headEnd = lastHead ? (lastHead.getBoundingClientRect().bottom - box.top) / scale + parseFloat(getComputedStyle(lastHead).marginBottom) : 0;
     const next: Measured = { head: Math.min(MAX_HEAD + ROW, Math.ceil(headEnd / ROW) * ROW), caps: {} };
 
-    for (const el of flow.querySelectorAll<HTMLElement>('.page-cap')) {
-      const letter = firstLetter(el);
-      if (!letter) continue;
+    for (const el of flow.querySelectorAll<HTMLElement>('[data-cap]')) {
+      const after = afterCap(el);
+      if (!after) continue;
+      const column = columnAt(after.left);
+      const width = widthOfCap(el);
+      if (textWidth(column, columns) - width < BESIDE_CAP) {
+        next.caps[el.dataset.block!] = { column, y: 0, height: 0, width: 0 };
+        continue;
+      }
       const lineHeight = parseFloat(getComputedStyle(el).lineHeight);
-      const middle = (letter.next.top + letter.next.height / 2 - box.top) / scale;
+      const middle = (after.top + after.height / 2 - box.top) / scale;
       next.caps[el.dataset.block!] = {
-        column: columnAt(letter.next.left),
+        column,
         // From the first line into the last one, but not past them, or the blocks above and below give way too
         y: Math.max(0, Math.ceil((middle - lineHeight / 2) / STEP - 0.1) * STEP),
         height: Math.round((CAP_LINES * lineHeight) / STEP) * STEP - 2 * STEP,
-        width: Math.floor(letter.cap.width / scale + 0.01) + CAP_GAP,
+        width,
       };
     }
 
-    const layout: SectionLayout = { pages: 1, loose: {} };
-    for (const el of flow.querySelectorAll<HTMLElement>('[data-loose]')) {
-      const { left, top: y } = el.getBoundingClientRect();
+    const layout: SectionLayout = { pages: 1, loose: {}, beside: isSplit || obstacles.length === 0 ? [] : besidePictures(flow, bands.map((_, i) => bandsForColumn(i, columns, obstacles)), boxWidth) };
+    for (const el of flow.parentElement!.querySelectorAll<HTMLElement>('[data-loose]')) {
+      const isInHead = !flow.contains(el);
+      const { left, top: y } = lineAfter(el, scale);
       const column = columnAt(left);
-      const { page, x, left: inset } = columnBox(column, columns);
+      const { page, x, left: inset } = columnBox(isInHead ? 0 : column, isInHead ? '1' : columns);
       const picture = readPicture(blocks.find(({ id }) => id === el.dataset.loose)!.text)!;
       const { col, span, down } = picture;
-      const rect = rectFor({ col, span, down, rows: picture.rows ?? 10 }, { width: textWidth(column, columns), gap: GAP, row: ROW });
+      const width = isInHead ? textWidth(0, '1') : textWidth(column, columns);
+      const rect = rectFor({ col, span, down, rows: picture.rows ?? 10 }, { width, gap: GAP, row: ROW });
       const from = PAGE.top + Math.round((y - box.top) / scale) + rect.y;
       layout.loose[el.dataset.loose!] = { page: page + 1, rect: { ...rect, x: x + inset + rect.x, y: Math.max(0, Math.min(PAGE.height - rect.height, from)) } };
     }
 
     const parts = flow.lastElementChild?.matches('.flow-spacer') ? null : flow.lastElementChild?.getClientRects();
-    const ends = parts?.length ? columnAt(parts[parts.length - 1].left) + 1 : 0;
+    // Text without a page yet goes on in more columns to the right, so that a long note is there at once
+    const ends = parts?.length ? anyColumnAt(parts[parts.length - 1].left) + 1 : 0;
     layout.pages = pageCount(ends, columns, props.placed);
 
     // Every pass can move the lines once more. After a few it has to be good enough.
-    if (passes.current >= MAX_PASSES) return;
+    if (passes.current >= MAX_PASSES) {
+      if (layout.pages > pages) requestAnimationFrame(() => setLoaded((times) => times + 1)); // No text may be left without a page
+      return;
+    }
     const isSame = JSON.stringify(next) === JSON.stringify(measured);
     if (!isSame || layout.pages !== pages) {
       if (passes.current++ === 0) requestAnimationFrame(() => (passes.current = 0));
@@ -179,27 +263,29 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
   });
 
   // Fonts and pictures change the lines when they arrive
-  const [, setLoaded] = useState(0);
   useEffect(() => {
-    const loaded = () => setLoaded((times) => times + 1);
+    const loaded = () => {
+      widths.clear();
+      setLoaded((times) => times + 1);
+    };
     document.fonts.addEventListener('loadingdone', loaded);
     document.fonts.ready.then(loaded);
     return () => document.fonts.removeEventListener('loadingdone', loaded);
   }, []);
 
   const capWidth = (block: Block) => {
-    const { dropCap } = resolveText(sheet, block.attrsLine);
+    const { dropCap } = resolveText(sheetOf(block), block.attrsLine);
     const hasCap = block.kind === 'text' && (dropCap ?? block.id === props.dropCapId);
-    return hasCap && hasInitialLetter() ? (measured.caps[block.id]?.width ?? 0) : null;
+    return hasCap && hasInitialLetter() ? capRoom(measured.caps[block.id]) : null;
   };
 
   return (
     <div data-section-flow={index} className="page-section" style={{ left: start * PAGE.width }} onLoadCapture={() => setLoaded((times) => times + 1)}>
       {hasHead && (
-        <div ref={headRef} className="page-flow" style={{ top: PAGE.top, width: PAGE.width }}>
+        <div ref={headRef} className="page-flow page-head" style={{ top: PAGE.top, width: PAGE.width }}>
           <FlowSpacers columns={headBands} />
           {top}
-          {head.map((block, i) => props.children(block, flowText(blocks, i, sheet, null)))}
+          {head.map((block, i) => props.children(block, flowText(blocks, i, sheetOf, null)))}
         </div>
       )}
       <div
@@ -211,7 +297,7 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
       >
         <FlowSpacers columns={bands} />
         {!hasHead && top}
-        {rest.map((block, i) => props.children(block, flowText(blocks, headed + i, sheet, capWidth(block))))}
+        {rest.map((block, i) => props.children(block, flowText(blocks, headed + i, sheetOf, capWidth(block))))}
       </div>
     </div>
   );

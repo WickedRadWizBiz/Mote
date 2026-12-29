@@ -31,9 +31,18 @@ export const textAt = (target: EventTarget | null) => (target as HTMLElement | n
 
 export const maskAt = (target: EventTarget | null) => (target as HTMLElement | null)?.closest<HTMLElement>('[data-mask]')?.dataset.mask ?? null;
 
+const HIT = 48;
+
+function smallPictureIn(box: HTMLElement): string | null {
+  const { width, height } = box.getBoundingClientRect();
+  return Math.min(width, height) < HIT ? (box.querySelector<HTMLElement>('[data-picture]')?.dataset.picture ?? null) : null;
+}
+
 export const pictureAt = (target: EventTarget | null) => {
   const el = (target as HTMLElement | null)?.closest<HTMLElement>('[data-picture], [data-select]');
-  return el?.dataset.picture ?? el?.dataset.select ?? null;
+  if (el) return el.dataset.picture ?? el.dataset.select ?? null;
+  // Around a picture on a fixed page that is too small to hit
+  return (target as HTMLElement | null)?.matches?.('[data-strip] .picture-box') ? smallPictureIn(target as HTMLElement) : null;
 };
 
 /** The picture under a point, also when text covers it. */
@@ -47,18 +56,37 @@ export function pictureBehind(target: EventTarget | null, x: number, y: number):
   return pictureUnder(x, y);
 }
 
+let marked: Range | null = null;
+
 /** Marks chosen words without opening the keyboard or touching the page's text. */
 export function showChoice(range: Range | null): void {
-  if (!('highlights' in CSS)) return;
-  if (range) CSS.highlights.set(CHOICE, new Highlight(range));
+  marked = range;
+  if (!('highlights' in CSS)) drawBoxes(range);
+  else if (range) CSS.highlights.set(CHOICE, new Highlight(range));
   else CSS.highlights.delete(CHOICE);
+}
+
+/** For browsers without highlights: a box over each line, which moves along with the page. */
+function drawBoxes(range: Range | null): void {
+  document.querySelector('.mote-choice-boxes')?.remove();
+  const content = range?.startContainer.parentElement?.closest('.mote-page')?.firstElementChild;
+  if (!range || !content) return;
+  const origin = content.getBoundingClientRect();
+  const boxes = document.createElement('div');
+  boxes.className = 'mote-choice-boxes';
+  boxes.ariaHidden = 'true';
+  for (const { left, top, width, height } of range.getClientRects()) {
+    const box = document.createElement('span');
+    Object.assign(box.style, { left: `${left - origin.left}px`, top: `${top - origin.top}px`, width: `${width}px`, height: `${height}px` });
+    boxes.append(box);
+  }
+  content.append(boxes);
 }
 
 function selectedRange(): Range | null {
   const selection = window.getSelection();
   if (selection?.rangeCount && !selection.isCollapsed) return selection.getRangeAt(0);
-  const [marked] = ('highlights' in CSS && CSS.highlights.get(CHOICE)) || [];
-  return (marked as Range | undefined) ?? null;
+  return marked;
 }
 
 /** The selected or marked text when it is inside this element and covers the point. */

@@ -7,7 +7,7 @@ import React, { RefObject, useLayoutEffect, useRef } from 'react';
 import { PAGE } from '../utils/pageFlow';
 
 const WORK = '[data-select], [data-grid], .paper-shadow, .paper-empty, .picture-missing button';
-const WORK_ATTRIBUTES = ['contenteditable', 'data-editing', 'data-block', 'data-picture', 'data-mask', 'data-paper', 'data-flow', 'data-section-flow', 'data-loose', 'tabindex', 'role'];
+const WORK_ATTRIBUTES = ['contenteditable', 'data-editing', 'data-block', 'data-picture', 'data-mask', 'data-paper', 'data-flow', 'data-section-flow', 'data-loose', 'data-cap', 'tabindex', 'role'];
 
 /** Copies one page out of the row of pages, without anything that belongs to working on it. */
 export function copyPage(strip: HTMLElement, page: number): HTMLElement {
@@ -27,6 +27,7 @@ export function copyPage(strip: HTMLElement, page: number): HTMLElement {
   Object.assign(own.style, { left: `${page * PAGE.width}px`, width: `${PAGE.width}px` });
   own.removeAttribute('data-side');
   copy.removeAttribute('data-strip');
+  copy.style.color = getComputedStyle(strip).color; // Around the copy it may be another
   Object.assign(copy.style, { left: `${-page * PAGE.width}px`, top: '0', transform: 'none' });
   return copy;
 }

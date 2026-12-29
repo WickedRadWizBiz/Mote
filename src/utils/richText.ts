@@ -259,8 +259,8 @@ function restyle(run: Segment, patch: RangePatch): Segment {
   };
 }
 
-/** Rewrites only the top-level formatting that the range touches. */
-function patchPiece(text: string, start: number, end: number, patch: RangePatch): string {
+/** Rewrites only the top-level formatting that the range touches. A null patch removes the range. */
+function patchPiece(text: string, start: number, end: number, patch: RangePatch | null): string {
   const groups = parseNodes(text).map((node) => flatten([node]));
   let at = 0;
   let touched: Segment[] = [];
@@ -270,7 +270,8 @@ function patchPiece(text: string, start: number, end: number, patch: RangePatch)
   const styled = (run: Segment, runAt: number): Segment[] => {
     const cut = (n: number) => Math.max(0, Math.min(run.text.length, n - runAt));
     const [from, to] = [cut(start), cut(end)];
-    return [{ ...run, text: run.text.slice(0, from) }, restyle({ ...run, text: run.text.slice(from, to) }, patch), { ...run, text: run.text.slice(to) }];
+    const middle = patch ? [restyle({ ...run, text: run.text.slice(from, to) }, patch)] : [];
+    return [{ ...run, text: run.text.slice(0, from) }, ...middle, { ...run, text: run.text.slice(to) }];
   };
   const flush = () => {
     if (touched.length) out += serialize(touched) ?? source;
@@ -300,7 +301,7 @@ function patchPiece(text: string, start: number, end: number, patch: RangePatch)
     at += run.text.length;
     return styled(run, at - run.text.length);
   });
-  return readsAs(out, wanted) ? out : (serialize(wanted) ?? text);
+  return readsAs(out, wanted) ? out : (serialize(wanted) ?? (patch ? text : visible(wanted)));
 }
 
 /** Styles the visible characters from start to end. Source outside the touched words stays as it is. */
@@ -314,6 +315,51 @@ export function patchRange(text: string, start: number, end: number, patch: Rang
       return piece.marks + patched;
     })
     .join('');
+}
+
+/** Takes out the visible characters from start to end, and marks that would be left without letters. */
+export function removeRange(text: string, start: number, end: number): string {
+  let at = 0;
+  return splitPieces(text)
+    .map((piece) => {
+      const length = visible(parseRich(piece.text)).length;
+      const [from, to] = [start - at, end - at];
+      at += length;
+      if (to <= 0 || from >= length) return piece.marks + piece.text;
+      const rest = from <= 0 && to >= length ? '' : patchPiece(piece.text, from, to, null);
+      return isBlank(rest) ? rest : piece.marks + rest;
+    })
+    .join('');
+}
+
+/** The visible characters from start to end with their formatting. */
+export function copyRange(text: string, start: number, end: number): string {
+  return removeRange(removeRange(text, end, plainText(text).length), 0, start);
+}
+
+/** Puts words in at a visible place. Formatting comes along only into plain text, where marks can't collide. */
+export function insertAt(text: string, at: number, words: string, formatted = words): string {
+  // A letter right beside _italic_ would turn its marks into text, and beside *italic* it does not
+  const isSafe = plainText(putIn(text, at, 'x', 'x')).length === plainText(text).length + 1;
+  return putIn(isSafe ? text : patchRange(text, 0, plainText(text).length, {}), at, words, formatted);
+}
+
+function putIn(text: string, at: number, words: string, formatted: string): string {
+  let seen = 0;
+  let source = 0;
+  for (const piece of splitPieces(text)) {
+    source += piece.marks.length;
+    for (const { text: run, open, close, bold, italic, attrs } of parseRich(piece.text)) {
+      if (at <= seen + run.length) {
+        const place = source + open.length + at - seen;
+        const isPlain = !bold && !italic && !attrs && !piece.level;
+        return text.slice(0, place) + (isPlain ? formatted : words) + text.slice(place);
+      }
+      seen += run.length;
+      source += open.length + run.length + close.length;
+    }
+  }
+  return text + formatted;
 }
 
 /** What the range has in common, for showing the current choice. */

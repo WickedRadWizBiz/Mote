@@ -63,6 +63,16 @@ export function textAfter(content: HTMLElement | null, spot: Spot): string | nul
   return texts.find((el) => order(el.getClientRects()[0].left, el.getClientRects()[0].top) >= at)?.dataset.block ?? null;
 }
 
+/** Whether a point comes after the last line of a paragraph, in reading order. */
+export function isBelowText(content: HTMLElement | null, spot: Spot, el: HTMLElement): boolean {
+  const last = [...el.getClientRects()].at(-1);
+  const strip = stripIn(content);
+  if (!last || !strip) return false;
+  const [from, to] = [stripPoint(content, last.left, last.top)!, stripPoint(content, last.right, last.bottom)!];
+  const x = spot.index * PAGE.width + spot.x;
+  return x >= to.x || (x >= from.x && spot.y >= to.y);
+}
+
 /**
  * Scrolls down smoothly once a change of the layout is on the screen. Fixed pages snap into place again
  * in the frame after such a change, and that would end a scroll which has already begun.

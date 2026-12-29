@@ -49,30 +49,33 @@ function placeOf(choice: PictureChoice): Place {
   return { col: picture.col, span: picture.span, rows: picture.rows ?? Math.max(2, Math.round(height / ROW)), down: picture.down };
 }
 
-/** Whether some text can run beside a place on a fixed page. */
-function hasRoomBeside(place: PagePlace, columns: string): boolean {
+/** Whether a picture on a fixed page covers its columns from side to side, so that no text fits beside it. */
+function coversColumns(place: PagePlace, columns: string): boolean {
   const rect = pageRect(place);
-  return Array.from({ length: columnsPerPage(columns) }, (_, i) => i).some((column) => {
-    const { x, width, left, right } = columnBox(column, columns);
-    if (rect.x >= x + width - right || rect.x + rect.width <= x + left) return false;
-    return bandsForColumn(column, columns, [{ page: 0, rect: { ...rect, y: 0, height: PAGE.height }, wrap: 'box' }])[0].left < width;
+  return Array.from({ length: columnsPerPage(columns) }, (_, i) => i).every((column) => {
+    const { width } = columnBox(column, columns);
+    return bandsForColumn(column, columns, [{ page: 0, rect: { ...rect, y: 0, height: PAGE.height }, wrap: 'box' }])[0].left >= width;
   });
 }
 
-/** On a fixed page a wide picture becomes narrower, in the middle of two columns or at the side of one. */
-function paperBesidePatch(choice: PictureChoice & { paper: Paper }): AttrPatch {
-  const place = paperPlace(choice);
-  const { columns } = choice.paper;
-  const count = columnsPerPage(columns);
-  if (count > 2 || hasRoomBeside(place, columns)) return placePatch(place);
-  const [col, span] = count === 1 ? [4, 3] : [3, 2];
-  const [before, after] = [pageRect(place), pageRect({ ...place, col, span })];
-  return placePatch({ ...place, ...pagePlaceFor({ ...after, height: (before.height * after.width) / before.width }, true) });
+/** Exactly where a picture is shown on its page. A picture that was in a column has its place from now on. */
+function shownPlace({ picture, paper }: PictureChoice & { paper: Paper }): PagePlace & Place {
+  const rows = picture.rows ?? round(paper.rect.height / ROW, 2);
+  if (picture.page !== null) return { col: picture.col, span: picture.span, rows, row: picture.row, page: picture.page, down: 0 };
+  return { ...pagePlaceFor(paper.rect, false), page: paper.page, down: 0 };
 }
 
-/** Room for text beside the picture. A wide one becomes half as wide, on the right. */
+/** Text beside a picture on a fixed page. The picture stays as it is. */
+function paperWrap(choice: PictureChoice & { paper: Paper }, wrap: Picture['wrap']): DialResult {
+  const place = shownPlace(choice);
+  return {
+    ops: [{ type: 'blockAttrs', id: choice.id, patch: { ...NO_LAYER, ...placePatch(place), wrap } }],
+    ...(coversColumns(place, choice.paper.columns) ? { notice: 'No room for text beside it. Make it narrower' } : {}),
+  };
+}
+
+/** Room for text beside the picture on the scrolling page. A wide one becomes half as wide, on the right. */
 function besidePatch(choice: PictureChoice): AttrPatch {
-  if (onPaper(choice)) return paperBesidePatch(choice);
   const place = placeOf(choice);
   if (Math.max(place.col - 1, COLUMNS + 1 - place.col - place.span) >= 2) return placePatch(place);
   const before = rectFor(place, choice.grid);
@@ -234,9 +237,9 @@ export function pickPicture(choice: PictureChoice, item: string, option: string)
     case 'fit/move':
       return { command: 'inside' };
     case 'wrap/beside':
-      return patch({ ...NO_LAYER, ...besidePatch(choice), wrap: 'box' });
+      return onPaper(choice) ? paperWrap(choice, 'box') : patch({ ...NO_LAYER, ...besidePatch(choice), wrap: 'box' });
     case 'wrap/outline':
-      return patch({ ...NO_LAYER, ...besidePatch(choice), wrap: 'outline' });
+      return onPaper(choice) ? paperWrap(choice, 'outline') : patch({ ...NO_LAYER, ...besidePatch(choice), wrap: 'outline' });
     case 'wrap/jump':
       return patch({ ...NO_LAYER, wrap: null });
     case 'layer/text':

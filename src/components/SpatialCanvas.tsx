@@ -29,6 +29,7 @@ interface SpatialCanvasProps {
   blocks: Block[];
   rawText: string;
   sheet: StyleSheet;
+  sheetOf: (block: Block) => StyleSheet; // Body text is justified in some places only
   page: PageLook;
   pages: Pages | null; // null: one page that scrolls
   sections: Section[];
@@ -103,6 +104,7 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = (props) => {
       role="region"
       aria-label="Page"
       data-fixed={pages ? '' : undefined}
+      data-zoomed={pages?.isZoomed || undefined}
       className={`mote-page outline-none relative w-full h-full transition-colors duration-500 select-text ${
         pages ? 'overflow-auto overscroll-contain' : 'min-h-screen overflow-x-hidden overflow-y-auto overscroll-y-contain'
       }`}
@@ -115,7 +117,8 @@ export const SpatialCanvas: React.FC<SpatialCanvasProps> = (props) => {
             sections={props.sections}
             blocks={props.blocks}
             parsedDoc={parsedDoc}
-            sheet={sheet}
+            sheetOf={props.sheetOf}
+            letters={sheet.body.letters}
             guides={page.guides}
             isFogged={props.foggedInkMode}
             photos={photos}

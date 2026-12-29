@@ -10,15 +10,16 @@ const THUMB = 96;
 /** What the sheet knows about fixed pages. */
 export interface SheetPages {
   content: RefObject<HTMLElement | null>;
-  current: number;
+  current: number; // The active page
   total: number;
   sections: number;
-  section: number; // The one in view
+  section: number; // Of the active page
+  sectionPages: [first: number, last: number]; // Counted from 1
   version: string;
 }
 
 interface PagesSheetProps {
-  page: PageLook; // Of the section in view
+  page: PageLook; // Of the section of the active page
   fixed: SheetPages | null; // null while the note scrolls
   onChange: (key: 'columns' | 'guides', value: string) => void;
   onFixed: (isOn: boolean) => void;
@@ -49,6 +50,13 @@ const Thumb: React.FC<{ fixed: SheetPages; page: number; onGoTo: (page: number) 
   );
 };
 
+/** Names the pages that the choice of columns is for. */
+function columnsLabel(fixed: SheetPages | null): string {
+  if (!fixed || fixed.sections === 1) return 'Columns';
+  const [first, last] = fixed.sectionPages;
+  return first === last ? `Columns on page ${first}` : `Columns on pages ${first} to ${last}`;
+}
+
 export const PagesSheet: React.FC<PagesSheetProps> = ({ page, fixed, onChange, onFixed, onGoTo, onAddPage, onJoin, onClose }) => (
   <BottomSheet title="Pages" onClose={onClose}>
     {fixed && (
@@ -58,6 +66,9 @@ export const PagesSheet: React.FC<PagesSheetProps> = ({ page, fixed, onChange, o
             <Thumb key={i} fixed={fixed} page={i} onGoTo={onGoTo} />
           ))}
         </div>
+        <p className="page-name">
+          Page {fixed.current + 1} of {fixed.total}
+        </p>
         <div className="page-actions">
           <button type="button" onClick={onAddPage}>
             Add page
@@ -77,7 +88,7 @@ export const PagesSheet: React.FC<PagesSheetProps> = ({ page, fixed, onChange, o
       value={fixed ? 'pages' : 'scroll'}
       onChange={(id) => onFixed(id === 'pages')}
     />
-    <SheetChoices label={fixed && fixed.sections > 1 ? 'Columns in this part' : 'Columns'} choices={COLUMN_CHOICES} value={page.columns} onChange={(id) => onChange('columns', id)} />
+    <SheetChoices label={columnsLabel(fixed)} choices={COLUMN_CHOICES} value={page.columns} onChange={(id) => onChange('columns', id)} />
     <SheetChoices label="Grid lines" choices={GUIDE_CHOICES} value={page.guides} onChange={(id) => onChange('guides', id)} />
   </BottomSheet>
 );

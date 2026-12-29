@@ -5,6 +5,7 @@ import { changeEnd } from '../utils/noteHistory';
 interface EditableParagraphProps
   extends Omit<React.HTMLAttributes<HTMLParagraphElement>, 'children' | 'contentEditable' | 'onInput'> {
   'data-block'?: string;
+  'data-cap'?: boolean;
   text: string;
   onTextChange: (text: string) => void;
   onDone: () => void; // Typing is over and the text may be split into paragraphs again
@@ -59,6 +60,12 @@ export function beginEditing(el: HTMLElement, start: number, end = start): void 
   el.dataset.editing = '';
   el.focus({ preventScroll: true });
   selectText(el, start, end);
+}
+
+/** Ends typing at once, also under a finger that is still down. The phone's keyboard closes. */
+export function endEditing(el: HTMLElement): void {
+  isPressed = false;
+  el.blur();
 }
 
 /**
