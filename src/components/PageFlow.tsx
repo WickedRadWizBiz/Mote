@@ -46,7 +46,7 @@ const isBody = (block: Block) => styleOf(block) === 'body';
 const isHead = (block: Block) => ['headline', 'intro', 'byline'].includes(styleOf(block));
 
 /** Headline, byline and intro at the top run across all columns, with the pictures between them. */
-function headLength(blocks: Block[]): number {
+export function headLength(blocks: Block[]): number {
   let length = 0;
   for (let i = 0; i < blocks.length; i++) {
     if (blocks[i].kind === 'text' && !isHead(blocks[i])) break;

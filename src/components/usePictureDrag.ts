@@ -1,15 +1,19 @@
 import { RefObject, useEffect, useEffectEvent, useRef } from 'react';
 import { AttrPatch } from '../utils/attrs';
 import { vibrate } from '../utils/haptics';
-import { Note, NoteOp, applyOp } from '../utils/noteModel';
+import { Note, NoteOp, applyOp, sectionOf } from '../utils/noteModel';
+import { PAGE, PagePlace, pagePlaceFor, pageRect } from '../utils/pageFlow';
 import { Anchor, COLUMNS, GAP, Grid, Place, ROW, Rect, anchorFor, placeFor, rectFor } from '../utils/pageGrid';
 import { placePatch, zoomText } from '../utils/pictureMenus';
 import { Picture, readPicture } from '../utils/pictures';
+import { placeOnPaper, spotOnStrip, stripPoint } from './pagePlaces';
 import { pictureAt, pictureBehind } from './pageTargets';
 import { CLICK_MS, HOLD_SLOP } from './useHold';
 
 const EDGE = 84; // Dragging this close to the top or bottom scrolls the page
 const SCROLL_STEP = 7;
+const TURN_EDGE = 30; // Holding it this close to the side of the screen turns the page
+const TURN_MS = 500;
 
 /** crop and zoom work on the picture inside its frame, the others on the frame. */
 type DragMode = 'move' | 'left' | 'right' | 'crop' | 'zoom';
@@ -28,6 +32,8 @@ interface Drag {
   before: AttrPatch; // What was changed before a finger was added or lifted
   /** Set once the finger has moved far enough. */
   started: { rect: Rect; anchors: Anchor[]; anchor: Anchor; anchorId: string | null; scroll: number } | null;
+  /** The same on fixed pages: where the picture and the finger were, in page pixels on the row of pages. */
+  paper: { rect: Rect; place: PagePlace | null; from: { x: number; y: number }; section: number } | null;
   ops: NoteOp[] | null;
   key: string;
 }
@@ -37,11 +43,14 @@ export interface GridGuide {
   left: number;
   top: number;
   width: number;
+  page?: number; // On fixed pages, the one that shows it
   isLeaving?: boolean;
 }
 
 interface PictureDragOptions {
   note: Note;
+  onTurn: (by: 1 | -1) => void; // The next or previous fixed page
+  onDragging: (isDragging: boolean) => void;
   selectedId: string | null;
   insideId: string | null; // The picture that is being moved inside its frame
   isHeld: () => boolean;
@@ -78,6 +87,8 @@ const gridOf = ({ width }: { width: number }): Grid => ({ width, gap: GAP, row: 
 
 /** The grid lines where a picture is now. */
 export function guideAt(content: HTMLElement, note: Note, id: string): GridGuide {
+  const paper = placeOnPaper(content, content.querySelector<HTMLElement>(`[data-block="${id}"]`)!);
+  if (paper) return { left: 0, top: 0, width: PAGE.width, page: paper.spot.index };
   const anchors = measureAnchors(content);
   const anchor = anchors.find((a) => a.id === anchorIdOf(note, id)) ?? anchors[anchors.length - 1];
   if (anchor) return { left: anchor.left, top: anchor.top, width: anchor.width };
@@ -108,6 +119,20 @@ function resized(picture: Picture, rect: Rect, mode: DragMode, dx: number, dy: n
     place.span = px(Math.min(next.span, COLUMNS + 1 - picture.col));
   }
   if (picture.round === 'full') place.rows = px(rectFor(place, grid).width / ROW);
+  return place;
+}
+
+/** The place on a fixed page after a resize. The sides that are not dragged stay where they are. */
+function resizedOnPage(picture: Picture, rect: Rect, mode: DragMode, dx: number, dy: number): PagePlace {
+  const isLeft = mode === 'left';
+  const before = pagePlaceFor(rect, picture.snap);
+  const next = pagePlaceFor({ ...rect, x: rect.x + (isLeft ? dx : 0), width: rect.width + (isLeft ? -dx : dx), height: rect.height + dy }, picture.snap);
+  const end = before.col + before.span;
+  const place = isLeft ? { ...next, col: px(Math.min(next.col, end - 1)) } : { ...next, col: before.col };
+  place.span = px(isLeft ? end - place.col : Math.min(next.span, 7 - before.col));
+  if (picture.round === 'full') place.rows = pageRect(place).width / ROW;
+  place.row = before.row;
+  place.rows = px(Math.min(place.rows, PAGE.height / ROW + 1 - place.row));
   return place;
 }
 
@@ -153,7 +178,7 @@ export function usePictureDrag(
     if (!id || !picture || !frame) return null;
     const handle = target.closest<HTMLElement>('[data-handle]')?.dataset.handle as DragMode | undefined;
     const mode = options.insideId === id ? (handle ? 'zoom' : 'crop') : (handle ?? 'move');
-    return { id, mode, picture, frame, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, pointerId: e.pointerId, second: null, before: {}, started: null, ops: null, key: '' };
+    return { id, mode, picture, frame, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, pointerId: e.pointerId, second: null, before: {}, started: null, paper: null, ops: null, key: '' };
   });
 
   /** Goes on from what is shown, after a finger was added or lifted. */
@@ -172,14 +197,45 @@ export function usePictureDrag(
     const anchors = measureAnchors(inner, drag.id);
     const anchorId = anchorIdOf(options.note, drag.id);
     const { left, top, width } = inner.querySelector(`[data-block="${drag.id}"]`)!.parentElement!.getBoundingClientRect();
+    const onPaper = placeOnPaper(inner, inner.querySelector<HTMLElement>(`[data-picture="${drag.id}"]`)!);
+    if (onPaper) {
+      const { picture } = drag;
+      const place = picture.page === null ? null : { ...picture, rows: picture.rows ?? Math.round(onPaper.rect.height / ROW) };
+      const rect = place ? pageRect(place) : onPaper.rect;
+      const from = stripPoint(inner, drag.startX, drag.startY)!;
+      drag.paper = { rect: { ...rect, x: rect.x + onPaper.spot.index * PAGE.width }, place, from, section: sectionOf(options.note, drag.id) };
+    }
     const alone = { id: '', left: left - origin.left, top: top - origin.top, width, bottom: top - origin.top };
     const anchor = anchors.find((a) => a.id === anchorId) ?? anchors[anchors.length - 1] ?? alone;
     const rect = { x: drag.frame.left - origin.left, y: drag.frame.top - origin.top, width: drag.frame.width, height: drag.frame.height };
     drag.started = { rect, anchors, anchor, anchorId, scroll: scroller.current!.scrollTop };
     wasDragged.current = true;
+    options.onDragging(true);
   });
 
-  const opsFor = (drag: Drag): { ops: NoteOp[]; anchor: Anchor } => {
+  /** On fixed pages: any place on any page. A picture that was in a column gets a place of its own. */
+  const opsOnPages = (drag: Drag): { ops: NoteOp[]; anchor: Anchor; page: number } => {
+    const { rect, place: old, from, section } = drag.paper!;
+    const { id, mode, picture } = drag;
+    const now = stripPoint(content.current, drag.x, drag.y)!;
+    const [dx, dy] = [now.x - from.x, now.y - from.y];
+    const x = mode === 'move' ? rect.x + dx : rect.x;
+    const spot = spotOnStrip(content.current, x + rect.width / 2, 0)!;
+    const local = { ...rect, x: x - spot.index * PAGE.width };
+    let place: PagePlace;
+    if (mode === 'move') {
+      place = pagePlaceFor({ ...local, y: rect.y + dy }, picture.snap);
+      if (old) Object.assign(place, { span: old.span, rows: old.rows, col: px(Math.min(place.col, 7 - old.span)), row: px(Math.max(1, Math.min(place.row, PAGE.height / ROW + 1 - old.rows))) });
+    } else {
+      place = resizedOnPage(picture, local, mode, dx, dy);
+    }
+    const ops: NoteOp[] = [{ type: 'blockAttrs', id, patch: placePatch({ ...place, down: 0, page: spot.page }) }];
+    if (spot.section !== section) ops.push({ type: 'move', id, beforeId: null, section: spot.section });
+    return { ops, anchor: { id: '', left: 0, top: 0, width: PAGE.width, bottom: 0 }, page: spot.index };
+  };
+
+  const opsFor = (drag: Drag): { ops: NoteOp[]; anchor: Anchor; page?: number } => {
+    if (drag.paper && !isInside(drag.mode)) return opsOnPages(drag);
     const { rect, anchors, anchor, anchorId, scroll } = drag.started!;
     const { id, mode, picture, before } = drag;
     const [dx, dy] = [drag.x - drag.startX, drag.y - drag.startY + scroller.current!.scrollTop - scroll];
@@ -213,23 +269,25 @@ export function usePictureDrag(
   };
 
   const update = useEffectEvent((drag: Drag) => {
-    const { ops, anchor } = opsFor(drag);
+    const { ops, anchor, page } = opsFor(drag);
     const key = JSON.stringify(ops);
     if (key === drag.key) return;
     if (drag.key && drag.picture.snap && !isInside(drag.mode)) vibrate(8);
     drag.key = key;
     drag.ops = ops;
     options.onPreview(ops);
-    if (!isInside(drag.mode)) options.onGuide(drag.picture.snap ? { left: anchor.left, top: anchor.top, width: anchor.width } : null);
+    if (!isInside(drag.mode)) options.onGuide(drag.picture.snap ? { left: anchor.left, top: anchor.top, width: anchor.width, page } : null);
   });
 
   const finish = useEffectEvent((drag: Drag, isDone: boolean) => {
     if (!drag.started) return;
     options.onGuide(null);
+    options.onDragging(false);
     if (isDone && drag.ops) options.onCommit(drag.ops);
     else options.onPreview(null);
   });
   const isHeld = useEffectEvent(options.isHeld);
+  const onTurn = useEffectEvent(options.onTurn);
 
   useEffect(() => {
     const page = scroller.current;
@@ -237,13 +295,30 @@ export function usePictureDrag(
     let drag: Drag | null = null;
     let frame = 0;
     let forget = 0;
+    let atEdge = { side: 0 as 0 | 1 | -1, since: 0 };
+    let scrolled = '';
 
+    /** Turns the page when the picture is held at the side of the screen, and once more after a pause. */
+    const turnAtEdge = (now: Drag) => {
+      const { left, right } = page.getBoundingClientRect();
+      const side = now.mode !== 'move' ? 0 : now.x < left + TURN_EDGE ? -1 : now.x > right - TURN_EDGE ? 1 : 0;
+      if (side !== atEdge.side) atEdge = { side, since: performance.now() };
+      if (side && performance.now() - atEdge.since > TURN_MS) {
+        onTurn(side);
+        atEdge = { side, since: performance.now() + TURN_MS };
+      }
+      // The pages move under a finger that rests
+      const place = `${page.scrollLeft},${page.scrollTop}`;
+      if (place !== scrolled) update(now);
+      scrolled = place;
+    };
     const scrollNearEdge = () => {
       if (!drag?.started) return;
+      if (drag.paper) turnAtEdge(drag);
       const { top, bottom } = page.getBoundingClientRect();
       const direction = drag.y < top + EDGE ? -1 : drag.y > bottom - EDGE ? 1 : 0;
-      if (direction && !isInside(drag.mode)) {
-        page.scrollBy(0, direction * SCROLL_STEP);
+      if (direction && !isInside(drag.mode) && (!drag.paper || page.scrollHeight > page.clientHeight)) {
+        page.scrollBy({ top: direction * SCROLL_STEP, behavior: 'instant' });
         update(drag);
       }
       frame = requestAnimationFrame(scrollNearEdge);

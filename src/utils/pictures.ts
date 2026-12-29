@@ -22,6 +22,8 @@ export interface Picture {
   span: number; // 1 to 6
   rows: number | null; // null: as tall as the picture is
   down: number; // Rows below the top of the following paragraph
+  page: number | null; // Fixed pages: where it stands, from 1 within its section. null: where it is written
+  row: number; // From the top of that page, from 1
   wrap: PictureWrap;
   fit: 'cover' | 'contain';
   crop: { x: number; y: number }; // percent
@@ -79,6 +81,8 @@ export function readPicture(line: string): Picture | null {
     span,
     rows: attrs.has('rows') || shape ? number('rows', 10, 1, 200) : null,
     down: number('down', 0, 0, 500),
+    page: attrs.has('page') ? Math.round(number('page', 1, 1, 999)) : null,
+    row: number('row', 3, 1, 33),
     wrap: wrap === 'box' || wrap === 'outline' ? wrap : 'jump',
     fit: attrs.get('fit') === 'contain' ? 'contain' : 'cover',
     crop: { x: percent(x), y: percent(y) },

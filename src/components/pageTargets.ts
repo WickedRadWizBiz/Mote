@@ -9,7 +9,9 @@ import { readPicture } from '../utils/pictures';
 import { plainText } from '../utils/richText';
 import { StyleSheet, resolveText } from '../utils/styles';
 import { TextRange, getSentenceAtOffset, getWordAtOffset } from '../utils/textSelection';
+import { PAGE_GRID } from '../utils/pageFlow';
 import { hasDropCap } from './PageFlow';
+import { Spot, placeOnPaper } from './pagePlaces';
 import { gridAround } from './usePictureDrag';
 
 const WORD_SLOP = 6;
@@ -23,7 +25,7 @@ export interface TextTarget {
   end: number;
 }
 
-export type PageTarget = TextTarget | { kind: 'picture'; id: string } | { kind: 'mask'; ref: string } | { kind: 'page' };
+export type PageTarget = TextTarget | { kind: 'picture'; id: string } | { kind: 'mask'; ref: string } | { kind: 'page'; spot?: Spot };
 
 export const textAt = (target: EventTarget | null) => (target as HTMLElement | null)?.closest<HTMLElement>('.mote-text') ?? null;
 
@@ -130,5 +132,10 @@ export function pictureChoiceOf(note: Note, content: HTMLElement | null, id: str
   const picture = block && readPicture(block.text);
   const frame = content?.querySelector<HTMLElement>(`[data-picture="${id}"]`);
   if (!content || !block || !picture || !frame) return null;
+  const paper = placeOnPaper(content, frame);
+  if (paper) {
+    const { page, columns } = paper.spot;
+    return { id, line: block.text, picture, height: paper.rect.height, grid: PAGE_GRID, paper: { page, columns, rect: paper.rect } };
+  }
   return { id, line: block.text, picture, height: frame.offsetHeight, grid: gridAround(content, id) };
 }

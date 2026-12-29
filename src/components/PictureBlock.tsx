@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { boxFill } from '../utils/fills';
-import { COLUMNS, GAP, PictureLayout, ROW, pictureLayout } from '../utils/pageGrid';
+import { COLUMNS, GAP, PictureLayout, ROW, Rect, pictureLayout } from '../utils/pageGrid';
 import { Picture } from '../utils/pictures';
 
 interface PictureBlockProps {
@@ -11,6 +11,8 @@ interface PictureBlockProps {
   src: string | null | undefined; // null: missing, undefined: still loading
   hasTextBelow: boolean;
   usedRows: number; // Rows already taken on this side by an earlier picture of the same paragraph
+  /** Fixed pages: where it stands, or that it takes the width of its column where it is written. */
+  paper?: Rect | 'column';
   pageSide: number; // Space from the text to the edge of the page, for pictures that bleed
   isSelected: boolean;
   isInside: boolean; // Dragging moves the picture in its frame
@@ -53,6 +55,14 @@ function blockStyle(picture: Picture, layout: PictureLayout, usedRows: number): 
     shapeOutside: above ? `inset(${above}px 0 0 0)` : undefined,
     pointerEvents: 'none',
   };
+}
+
+const PHONE_TEXT = 342; // Width of the scrolling page on a phone, which rows are made for
+
+/** In a column of a fixed page, a picture keeps its proportions and stands between the paragraphs. */
+function columnBoxStyle({ rows, span }: Picture): React.CSSProperties {
+  const width = (span / COLUMNS) * (PHONE_TEXT + GAP) - GAP;
+  return { width: '100%', aspectRatio: rows === null ? undefined : `${width} / ${rows * ROW}`, maxHeight: 600 };
 }
 
 const blendsWithPage = ({ layer, shape }: Picture) => layer === 'over' || shape !== null;
@@ -108,6 +118,7 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
   src,
   hasTextBelow,
   usedRows,
+  paper,
   pageSide,
   isSelected,
   isInside,
@@ -117,10 +128,16 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
   const { shape } = picture;
   const isMissing = !shape && (src === null || (src !== undefined && src === brokenSrc));
   const layout = pictureLayout(picture, hasTextBelow);
+  const [outer, box] =
+    paper === undefined
+      ? [blockStyle(picture, layout, usedRows), boxStyle(picture, layout, pageSide)]
+      : paper === 'column'
+        ? [{ marginBottom: ROW }, columnBoxStyle(picture)]
+        : [{ position: 'absolute' as const, left: paper.x, top: paper.y, width: paper.width, height: paper.height }, { height: '100%' }];
 
   return (
-    <div data-block={id} className="picture" style={blockStyle(picture, layout, usedRows)}>
-      <div className="picture-box" data-layer={picture.layer} style={boxStyle(picture, layout, pageSide)}>
+    <div data-block={id} className={paper === 'column' ? 'picture page-block' : 'picture'} style={outer}>
+      <div className="picture-box" data-layer={picture.layer} style={box}>
         <div
           data-picture={id}
           role="button"

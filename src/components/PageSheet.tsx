@@ -5,9 +5,17 @@ import { Block } from '../utils/noteModel';
 import { PageLook } from '../utils/pictureMenus';
 import { ShapeName } from '../utils/pictures';
 import { BottomSheet, SheetField } from './BottomSheet';
-import { AddSheet, PagesSheet, PictureSheet } from './Sheets';
+import { PagesSheet, SheetPages } from './PagesSheet';
+import { AddSheet, PictureSheet } from './Sheets';
+import { Spot } from './pagePlaces';
 
-export type PictureUse = { to: 'add'; beforeId: string | null } | { to: 'swap'; id: string };
+/** Where something new goes: before a paragraph, or to a spot on a fixed page. */
+export interface InsertPlace {
+  beforeId: string | null;
+  spot?: Spot;
+}
+
+export type PictureUse = { to: 'add'; at: InsertPlace } | { to: 'swap'; id: string };
 
 export type Sheet =
   | { kind: 'add' }
@@ -18,7 +26,8 @@ export type Sheet =
 
 interface PageSheetProps {
   sheet: Sheet;
-  page: PageLook;
+  page: PageLook; // Of the section in view
+  fixed: SheetPages | null; // null while the note scrolls
   description: string; // Of the picture, or the words of the mask
   raw: string;
   blocks: Block[];
@@ -28,6 +37,10 @@ interface PageSheetProps {
   onAddShape: (shape: ShapeName) => void;
   onReplace: (raw: string) => void;
   onChangePage: (key: 'columns' | 'guides', value: string) => void;
+  onFixed: (isOn: boolean) => void;
+  onGoTo: (page: number) => void;
+  onAddPage: () => void;
+  onJoinPages: () => void;
   onDescribe: (id: string, alt: string) => void;
   onWords: (ref: string, words: string) => void;
   onFile: (use: PictureUse, file: File) => void;
@@ -50,6 +63,7 @@ export const PageSheet: React.FC<PageSheetProps> = (props) => {
         <AddSheet
           canShowTitle={titleLine !== -1 && !isTitleShown}
           onPicture={props.onAddPicture}
+          onPage={props.fixed && props.onAddPage}
           onText={props.onAddText}
           onShape={props.onAddShape}
           onMask={(type, words) => props.onReplace(`${raw}\n/${type} ${words || MASK_WORDS[type]}\n`)}
@@ -58,7 +72,18 @@ export const PageSheet: React.FC<PageSheetProps> = (props) => {
         />
       );
     case 'pages':
-      return <PagesSheet page={props.page} onChange={props.onChangePage} onClose={close} />;
+      return (
+        <PagesSheet
+          page={props.page}
+          fixed={props.fixed}
+          onChange={props.onChangePage}
+          onFixed={props.onFixed}
+          onGoTo={props.onGoTo}
+          onAddPage={props.onAddPage}
+          onJoin={props.onJoinPages}
+          onClose={close}
+        />
+      );
     case 'describe':
       return (
         <BottomSheet title="Describe the picture" onClose={close}>

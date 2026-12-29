@@ -21,7 +21,7 @@ interface PageDialOptions {
   editor: NoteEditor;
   sheet: StyleSheet;
   savedSheet: StyleSheet; // Without a change that is still being made
-  page: PageLook;
+  pageOf: (section: number) => PageLook;
   content: RefObject<HTMLElement | null>;
   onCommand: (command: DialCommand, target: DialTarget) => void;
 }
@@ -40,13 +40,15 @@ export interface PageDial {
 }
 
 /** Connects the dial to the note: what it is open for, what it offers and what a choice changes. */
-export function usePageDial({ editor, sheet, savedSheet, page, content, onCommand }: PageDialOptions): PageDial {
+export function usePageDial({ editor, sheet, savedSheet, pageOf, content, onCommand }: PageDialOptions): PageDial {
   const [target, setTarget] = useState<DialTarget | null>(null);
+
+  const section = target?.kind === 'page' ? (target.spot?.section ?? 0) : 0;
 
   const savedText = () => (target?.kind === 'text' ? textChoiceOf(editor.note, savedSheet, target) : null);
 
   const menuNow = (): DialMenu | null => {
-    if (target?.kind === 'page') return pageMenu(page);
+    if (target?.kind === 'page') return pageMenu(pageOf(section));
     if (target?.kind === 'text') {
       const choice = textChoiceOf(editor.shown, sheet, target);
       return choice && textMenu(choice);
@@ -61,7 +63,7 @@ export function usePageDial({ editor, sheet, savedSheet, page, content, onComman
   const menu = menuNow();
 
   const resultOf = (item: string, option: string): DialResult => {
-    if (target?.kind === 'page') return pickPage(item, option);
+    if (target?.kind === 'page') return pickPage(item, option, section);
     if (target?.kind === 'mask') return pickMask(target.ref, item, option);
     if (target?.kind === 'picture') {
       const choice = pictureChoiceOf(editor.note, content.current, target.id);

@@ -1,4 +1,5 @@
 import { RefObject, useEffect, useEffectEvent } from 'react';
+import { selectionAt, textAt } from './pageTargets';
 
 const REST_SHARE = 0.4; // How much lower the page rests, as a part of the screen
 const MIN_PULL = 60;
@@ -28,8 +29,11 @@ export function usePullDown(scroller: RefObject<HTMLElement | null>, content: Re
     const touchStart = (e: TouchEvent) => {
       const target = e.target as HTMLElement;
       if (isPulling) return; // A second finger
-      const canPull = e.touches.length === 1 && page.scrollTop <= 0 && pull === 0 && !target.closest('[data-select], [data-no-hold], textarea');
-      start = canPull ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+      const [{ clientX, clientY }] = e.touches;
+      const text = textAt(target);
+      const isOnSelection = text !== null && selectionAt(text, clientX, clientY) !== null; // Dragging it changes the spacing
+      const canPull = e.touches.length === 1 && page.scrollTop <= 0 && pull === 0 && !isOnSelection && !target.closest('[data-select], [data-no-hold], textarea');
+      start = canPull ? { x: clientX, y: clientY } : null;
       isPulling = false;
     };
     const touchMove = (e: TouchEvent) => {

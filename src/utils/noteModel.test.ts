@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { attrMap } from './attrs';
 import { SAMPLE_DOCUMENTS } from '../data/sampleDocuments';
 import { getDocumentTitle, parseMoteMarkdown } from './markdownParser';
-import { Note, NoteOp, applyOp, freePlace, joinNote, pageAttrs, parseNote, settleNote } from './noteModel';
+import { Note, NoteOp, applyOp, freePlace, joinNote, pageAttrs, parseNote, sectionOf, sectionsOf, settleNote } from './noteModel';
 
 const EXAMPLE = `# The quiet of stone
 /style body size:19, lines:1.65
@@ -215,4 +215,54 @@ test('large words change, move past whole paragraphs, and go', () => {
   assert.equal(joinNote(step(-1)), joinNote(moved));
   assert.ok(!joinNote(applyOp(moved, { type: 'removeMask', ref: moved.blocks[0].id })).includes('SEA'));
   assert.equal(parseMoteMarkdown('/clip A :: B').clippedSections[0].text, 'A :: B');
+});
+
+const PAGES = '# T\n/page fixed, columns:2\n\nOne.\n\n![a :: page:1, col:1, span:3, row:4, rows:6](u)\n\nTwo.\n\n/page columns:1, fill:sand\n\nThree.\n\n![b](v)\n';
+const sectionTexts = (raw: string) => sectionsOf(parseNote(raw)).map(({ attrs, blocks }) => [attrs, ...blocks.map((b) => b.text)]);
+
+test('each /page line after the first starts a section with its own look', () => {
+  assert.deepEqual(sectionTexts(PAGES), [
+    ['fixed, columns:2', 'One.', '![a :: page:1, col:1, span:3, row:4, rows:6](u)', 'Two.'],
+    ['columns:1, fill:sand', 'Three.', '![b](v)'],
+  ]);
+  assert.deepEqual(sectionTexts('One.'), [['', 'One.']]);
+  assert.deepEqual(sectionTexts('One.\n/page columns:1\nTwo.\n/page columns:2\n'), [['columns:1', 'One.', 'Two.'], ['columns:2']]);
+  const note = parseNote(PAGES);
+  assert.deepEqual(note.blocks.map(({ id }) => sectionOf(note, id)), [0, 0, 0, 1, 1]);
+  assert.equal(joinNote(note), PAGES);
+});
+
+test('fixed pages can be turned on and off without a trace', () => {
+  const set = (raw: string, fixed: boolean) => joinNote(applyOp(parseNote(raw), { type: 'pageAttrs', section: 0, patch: { fixed: fixed || null } }));
+  for (const raw of ['# T\n\nOne.', 'One.', '# T\n/page columns:2\n\nOne.', '# T\n/page columns:2\n\nOne.\n\n/page columns:1\n\nTwo.\n']) {
+    assert.match(set(raw, true), /\/page (columns:2, )?fixed/);
+    assert.equal(set(set(raw, true), false), raw);
+  }
+  // The first of several lines has to stay, or the second one would become the first
+  assert.equal(set('/page fixed\nOne.\n\n/page columns:2\n\nTwo.', false), '/page columns:1\nOne.\n\n/page columns:2\n\nTwo.');
+});
+
+test('a page is added after its section, and joined to the one before', () => {
+  const note = parseNote(PAGES);
+  const added = applyOp(note, { type: 'addSection', after: 0, attrs: 'columns:2' });
+  assert.deepEqual(sectionTexts(joinNote(added)).map((section) => section.length - 1), [3, 0, 2]);
+  assert.deepEqual(ids(added), ids(note));
+  assert.equal(joinNote(applyOp(added, { type: 'joinSection', section: 1 })), PAGES);
+  const joined = applyOp(note, { type: 'joinSection', section: 1 });
+  assert.equal(sectionsOf(joined).length, 1);
+  assert.deepEqual(ids(joined), ids(note));
+  assert.equal(applyOp(note, { type: 'joinSection', section: 0 }), note);
+  assert.equal(joinNote(applyOp(parseNote('/page fixed\nOne.'), { type: 'addSection', after: 0, attrs: 'columns:1' })), '/page fixed\nOne.\n\n/page columns:1\n');
+});
+
+test('blocks go to the end of a section', () => {
+  const note = parseNote(PAGES);
+  const wrote = applyOp(note, { type: 'insert', beforeId: null, section: 0, source: 'New.' });
+  assert.deepEqual(sectionTexts(joinNote(wrote))[0].slice(-2), ['Two.', 'New.']);
+  const [, picture] = ids(note);
+  const moved = applyOp(note, { type: 'move', id: picture, beforeId: null, section: 1 });
+  assert.match(sectionTexts(joinNote(moved))[1].at(-1)!, /^!\[a/);
+  assert.equal(moved.blocks.at(-1)!.id, picture);
+  const back = applyOp(moved, { type: 'move', id: picture, beforeId: null, section: 0 });
+  assert.deepEqual(sectionTexts(joinNote(back)).map((section) => section.length - 1), [3, 2]);
 });

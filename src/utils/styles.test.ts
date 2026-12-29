@@ -36,3 +36,10 @@ test('every ink is readable on every page color', () => {
     }
   }
 });
+
+test('fixed pages have their own sizes, and a note can still change them', () => {
+  const body = resolveText(styleSheet([], false, true), '');
+  assert.deepEqual([body.size, Math.round(body.size * body.lines)], [18, 24], 'on the lines of the page');
+  assert.equal(resolveText(styleSheet([], false, false), '').size, 19);
+  assert.equal(resolveText(styleSheet([{ style: 'body', attrs: 'size:16' }], false, true), '').size, 16);
+});

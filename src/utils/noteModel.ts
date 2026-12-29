@@ -39,12 +39,15 @@ export type NoteOp =
   | { type: 'range'; id: string; start: number; end: number; patch: RangePatch }
   | { type: 'styleDef'; style: StyleName; patch: AttrPatch }
   | { type: 'pageAttrs'; section: number; patch: AttrPatch }
-  | { type: 'insert'; beforeId: string | null; source: string }
-  | { type: 'move'; id: string; beforeId: string | null }
+  // Without a paragraph to go before, a section says where: at its end
+  | { type: 'insert'; beforeId: string | null; source: string; section?: number }
+  | { type: 'move'; id: string; beforeId: string | null; section?: number }
   | { type: 'remove'; id: string }
   | { type: 'mask'; ref: string; patch?: AttrPatch; words?: string }
   | { type: 'moveMask'; ref: string; by: 1 | -1 }
-  | { type: 'removeMask'; ref: string };
+  | { type: 'removeMask'; ref: string }
+  | { type: 'addSection'; after: number; attrs: string }
+  | { type: 'joinSection'; section: number };
 
 let idCount = 0;
 const newId = () => `b${++idCount}`;
@@ -155,6 +158,14 @@ function patchLineAt(note: Note, { gap, line }: LineSpot, head: string, patch: A
   return { ...note, gaps: note.gaps.map((text, i) => (i === gap ? lines.join('\n') : text)) };
 }
 
+/** Changes a /page line. One of several must not vanish, or the ones after it would mean something else. */
+function patchPageLine(note: Note, section: number, patch: AttrPatch): Note {
+  const spots = findLines(note, isPageLine);
+  const changed = patchLayout(note, spots[section], '/page', patch);
+  if (spots.length < 2 || findLines(changed, isPageLine).length === spots.length) return changed;
+  return patchLayout(note, spots[section], '/page', { ...patch, columns: '1' });
+}
+
 function patchLayout(note: Note, spot: LineSpot | undefined, head: string, patch: AttrPatch): Note {
   if (spot) return patchLineAt(note, spot, head, patch);
   const attrs = patchAttrs('', patch);
@@ -176,11 +187,27 @@ function addLayoutLine(note: Note, line: string): Note {
   return { ...note, gaps: note.gaps.map((text, i) => (i === spot.gap ? lines.join('\n') : text)) };
 }
 
-function insertBlocks(note: Note, beforeId: string | null, source: string): Note {
-  const index = beforeId === null ? note.blocks.length : indexOf(note, beforeId);
+/** Cuts the source in two: before a block, or before a line in the gap above it. */
+function cutNote(note: Note, index: number, line?: number): { above: string; below: string } {
+  const lines = note.gaps[index].split('\n');
+  const [head, tail] = line === undefined ? [note.gaps[index], ''] : [lines.slice(0, line).map((text) => `${text}\n`).join(''), lines.slice(line).join('\n')];
+  return {
+    above: joinNote({ blocks: note.blocks.slice(0, index), gaps: [...note.gaps.slice(0, index), head] }),
+    below: joinNote({ blocks: note.blocks.slice(index), gaps: [tail, ...note.gaps.slice(index + 1)] }),
+  };
+}
+
+/** Where a section ends: before the next /page line, or at the end of the note. */
+function sectionEnd(note: Note, section: number): { index: number; line?: number } {
+  const next = findLines(note, isPageLine)[section + 1];
+  return next ? { index: next.gap, line: next.line } : { index: note.blocks.length };
+}
+
+function insertBlocks(note: Note, beforeId: string | null, source: string, section?: number): Note {
+  const isAtEnd = beforeId === null && section !== undefined;
+  const { index, line } = isAtEnd ? sectionEnd(note, section) : { index: beforeId === null ? note.blocks.length : indexOf(note, beforeId), line: undefined };
   if (index === -1) return note;
-  const above = joinNote({ blocks: note.blocks.slice(0, index), gaps: note.gaps.slice(0, index + 1) });
-  const below = joinNote({ blocks: note.blocks.slice(index), gaps: ['', ...note.gaps.slice(index + 1)] });
+  const { above, below } = cutNote(note, index, line);
   const lead = !above || above.endsWith('\n\n') ? '' : above.endsWith('\n') ? '\n' : '\n\n';
   return parseNote(above + lead + source + (below ? '\n\n' : '') + below, note);
 }
@@ -197,19 +224,38 @@ function removeBlock(note: Note, id: string): Note {
   };
 }
 
-function moveBlock(note: Note, id: string, beforeId: string | null): Note {
+function moveBlock(note: Note, id: string, beforeId: string | null, section?: number): Note {
   const index = indexOf(note, id);
   if (index === -1 || id === beforeId) return note;
-  if ((note.blocks[index + 1]?.id ?? null) === beforeId) return note; // Already there
+  const isAtEnd = beforeId === null && section !== undefined;
+  if (!isAtEnd && (note.blocks[index + 1]?.id ?? null) === beforeId) return note; // Already there
   const without = removeBlock(note, id);
-  const moved = insertBlocks(without, beforeId, blockSource(note.blocks[index]));
+  const moved = insertBlocks(without, beforeId, blockSource(note.blocks[index]), section);
   if (moved.blocks.length !== note.blocks.length) return note;
 
   // Everything but the moved block keeps its order, so every id is known
-  const at = beforeId === null ? without.blocks.length : indexOf(without, beforeId);
+  const at = isAtEnd ? sectionEnd(without, section).index : beforeId === null ? without.blocks.length : indexOf(without, beforeId);
   const ids = without.blocks.map((block) => block.id);
   ids.splice(at, 0, id);
   return { ...moved, blocks: moved.blocks.map((block, i) => ({ ...block, id: ids[i] })) };
+}
+
+/** A new /page line at the end of a section, which starts an empty page there. */
+function addSection(note: Note, after: number, attrs: string): Note {
+  const { index, line } = sectionEnd(note, after);
+  const { above, below } = cutNote(note, index, line);
+  const lead = !above || above.endsWith('\n\n') ? '' : above.endsWith('\n') ? '\n' : '\n\n';
+  return parseNote(`${above}${lead}/page ${attrs}\n${below ? '\n' : ''}${below}`, note);
+}
+
+/** Takes the page break away, so that the text goes on where the section before it ends. */
+function joinSection(note: Note, section: number): Note {
+  const spot = findLines(note, isPageLine)[section];
+  if (section < 1 || !spot) return note;
+  const lines = note.gaps[spot.gap].split('\n');
+  const isBetweenBlanks = lines[spot.line - 1] === '' && lines[spot.line + 1] === '';
+  lines.splice(spot.line, isBetweenBlanks ? 2 : 1);
+  return parseNote(joinNote({ ...note, gaps: note.gaps.map((gap, i) => (i === spot.gap ? lines.join('\n') : gap)) }), note);
 }
 
 /** A picture that stands beside, behind or over the paragraph after it, and is placed from its top. */
@@ -288,11 +334,15 @@ export function applyOp(note: Note, op: NoteOp): Note {
     case 'styleDef':
       return patchLayout(note, findLines(note, (line) => parseStyleLine(line)?.style === op.style).at(-1), `/style ${op.style}`, op.patch);
     case 'pageAttrs':
-      return patchLayout(note, findLines(note, isPageLine)[op.section], '/page', op.patch);
+      return patchPageLine(note, op.section, op.patch);
     case 'insert':
-      return insertBlocks(note, op.beforeId, op.source);
+      return insertBlocks(note, op.beforeId, op.source, op.section);
     case 'move':
-      return moveBlock(note, op.id, op.beforeId);
+      return moveBlock(note, op.id, op.beforeId, op.section);
+    case 'addSection':
+      return addSection(note, op.after, op.attrs);
+    case 'joinSection':
+      return joinSection(note, op.section);
     case 'remove':
       return removeBlock(note, op.id);
     case 'mask':
@@ -330,3 +380,27 @@ export function settleNote(note: Note, id: string): Note {
 export function pageAttrs(pageLines: string[], section = 0): string {
   return pageLines[section]?.replace(/^\/page\s+/, '') ?? '';
 }
+
+export interface Section {
+  attrs: string; // Of its /page line
+  blocks: Block[];
+}
+
+/** The first /page line speaks for the whole note. Each later one starts a section on a new page. */
+export function sectionsOf({ blocks, gaps }: Note): Section[] {
+  const sections: Section[] = [{ attrs: '', blocks: [] }];
+  let isFirst = true;
+  gaps.forEach((gap, i) => {
+    for (const line of gap.split('\n').filter(isPageLine)) {
+      const attrs = pageAttrs([line.trim()]);
+      if (isFirst) sections[0].attrs = attrs;
+      else sections.push({ attrs, blocks: [] });
+      isFirst = false;
+    }
+    if (blocks[i]) sections[sections.length - 1].blocks.push(blocks[i]);
+  });
+  return sections;
+}
+
+/** The section a block is in, or 0. */
+export const sectionOf = (note: Note, id: string): number => Math.max(0, sectionsOf(note).findIndex(({ blocks }) => blocks.some((block) => block.id === id)));

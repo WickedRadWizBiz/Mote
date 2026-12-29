@@ -9,13 +9,14 @@ const HOLD_MS = 380;
 
 interface MoteBarProps {
   canUndo: boolean;
+  pageCount: { current: number; total: number } | null; // Of fixed pages
   onUndo: () => void;
   onRedo: () => void;
   onPages: () => void;
   onAdd: () => void;
 }
 
-export const MoteBar: React.FC<MoteBarProps> = ({ canUndo, onUndo, onRedo, onPages, onAdd }) => {
+export const MoteBar: React.FC<MoteBarProps> = ({ canUndo, pageCount, onUndo, onRedo, onPages, onAdd }) => {
   const holdTimer = useRef<number | null>(null);
   const wasHeld = useRef(false);
 
@@ -57,6 +58,11 @@ export const MoteBar: React.FC<MoteBarProps> = ({ canUndo, onUndo, onRedo, onPag
       </button>
       <button type="button" onClick={onPages}>
         Pages
+        {pageCount && (
+          <span className="mote-bar-count" aria-label={`, page ${pageCount.current} of ${pageCount.total}`}>
+            {pageCount.current} / {pageCount.total}
+          </span>
+        )}
       </button>
       <button type="button" onClick={onAdd}>
         Add

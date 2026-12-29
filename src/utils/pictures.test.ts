@@ -47,3 +47,13 @@ test('only a line that is nothing but a picture is a picture', () => {
   assert.equal(readPicture('![Map](https://example.com/a_(b)_(c(d)).jpg)')?.url, 'https://example.com/a_(b)_(c(d)).jpg');
   assert.equal(readPicture('  ![Map :: under](u) ')?.layer, 'under');
 });
+
+test('a place on a fixed page is a page and a row', () => {
+  const at = (attrs: string) => {
+    const { page, row } = readPicture(`![a :: ${attrs}](u)`)!;
+    return [page, row];
+  };
+  assert.deepEqual(at('page:2, row:4.5'), [2, 4.5]);
+  assert.deepEqual(at('col:2'), [null, 3]);
+  assert.deepEqual(at('page:0, row:99'), [1, 33]);
+});
