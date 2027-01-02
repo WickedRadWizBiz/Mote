@@ -25,10 +25,11 @@ import { SAMPLE_DOCUMENTS, DocumentData } from './data/sampleDocuments';
 import { dsp } from './audio/dspEngine';
 
 function createBlankDoc(): DocumentData {
+  const content = `/page fixed, auto\n\n${NEW_NOTE_TEXT}`;
   return {
     id: `doc-${Date.now()}`,
-    title: 'Untitled Solitude',
-    content: `# Untitled Solitude\n/scrim radial\n/clip HORIZON\n\n${NEW_NOTE_TEXT}`,
+    title: getDocumentTitle(content),
+    content,
     updatedAt: Date.now(),
   };
 }

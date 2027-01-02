@@ -238,7 +238,7 @@ function clearText(choice: TextChoice): NoteOp[] {
   const { block, scope } = choice;
   const words: NoteOp = { type: 'range', id: block.id, ...pick(markRange(choice)), patch: { bold: false, italic: false, attrs: none(WORD_KEYS) } };
   if (scope === 'all') return [patchLook(choice, none(STYLE_KEYS))];
-  if (scope === 'paragraph') return [words, patchLook(choice, none([...STYLE_KEYS, ...ANGLE_KEYS, 'dropcap']))];
+  if (scope === 'paragraph') return [words, patchLook(choice, none([...STYLE_KEYS, ...ANGLE_KEYS, 'dropcap', 'keep']))];
   return [words];
 }
 

@@ -1,13 +1,13 @@
-/** Five starter layouts to choose from, drawn as small pages. */
+/** Five starter layouts to choose from, or to leave the choice to Mote, drawn as small pages. */
 
 import React from 'react';
 import { LAYOUTS, LayoutName } from '../utils/layouts';
 import { BottomSheet } from './BottomSheet';
 
 interface LayoutSheetProps {
-  current: LayoutName | null;
+  current: LayoutName | 'auto' | null;
   forPages: string | null; // Which pages it is for, when the note has several parts
-  onLayout: (layout: LayoutName) => void;
+  onLayout: (layout: LayoutName | 'auto') => void;
   onClose: () => void;
 }
 
@@ -37,7 +37,17 @@ const Title: React.FC<{ x: number; y: number; widths: number[]; size?: number }>
   </>
 );
 
-const MINIATURES: Record<LayoutName, React.ReactNode> = {
+const MINIATURES: Record<LayoutName | 'auto', React.ReactNode> = {
+  auto: (
+    <>
+      <Photo x={8} y={10} width={44} height={50} />
+      <Title x={58} y={10} widths={[22, 16]} size={6} />
+      <Lines x={58} y={32} width={22} count={6} />
+      <Lines x={8} y={68} width={33} count={11} />
+      <Photo x={47} y={68} width={33} height={34} />
+      <Lines x={47} y={108} width={33} count={3} />
+    </>
+  ),
   cover: (
     <>
       <Photo x={0} y={0} width={88} height={92} />
@@ -84,7 +94,7 @@ export const LayoutSheet: React.FC<LayoutSheetProps> = ({ current, forPages, onL
   <BottomSheet title="Layout" onClose={onClose}>
     <p className="layout-note">{forPages ?? 'Your words stay as they are. Undo takes a layout away.'}</p>
     <div className="layout-choices" role="radiogroup" aria-label="Layout">
-      {LAYOUTS.map(({ id, label }) => (
+      {[{ id: 'auto' as const, label: 'Auto' }, ...LAYOUTS].map(({ id, label }) => (
         <button key={id} type="button" role="radio" aria-checked={id === current} onClick={() => onLayout(id)}>
           <svg viewBox="0 0 88 132" aria-hidden="true">
             <defs>

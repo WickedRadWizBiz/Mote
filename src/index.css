@@ -221,6 +221,7 @@ body, [contenteditable="true"], textarea, p {
 /* Text over a picture keeps its taps, and the picture gets the ones that hit no word. Its box lies over
    the text even when the picture is behind it. */
 .picture-box[data-layer="under"] { pointer-events: none; }
+.pages-strip > .picture { pointer-events: none; } /* Only around the box, which says for itself what can be touched */
 .picture-box[data-layer="under"] :is(.picture-frame, .picture-select[data-inside]) { pointer-events: auto; }
 
 .picture-frame {

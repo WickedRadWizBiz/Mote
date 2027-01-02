@@ -118,10 +118,11 @@ const DEFAULT_TITLE = 'Untitled Mote';
 export const NEW_NOTE_TEXT = 'Begin your thought here...';
 
 /**
- * Title shown in the document list: the first `# ` heading without its formatting marks.
+ * Title shown in the document list: the first `# ` heading, or else the headline, without its formatting marks.
  */
 export function getDocumentTitle(raw: string): string {
-  return plainText(parseMoteMarkdown(raw).title);
+  const { title, isUntitled } = parseMoteMarkdown(raw);
+  return plainText((isUntitled && raw.match(/^\/text headline\b.*\r?\n(?!\/[a-z])(?:#+ +)?(\S.*)$/m)?.[1]) || title);
 }
 
 /**

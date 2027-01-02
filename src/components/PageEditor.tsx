@@ -10,7 +10,8 @@ import { patchPictureLine } from '../utils/directives';
 import { readParagraphText, rewriteParagraph, sourceOffset, textOffset, textRange, visibleOffset, visibleRange } from '../utils/editableText';
 import { hasCover, noteTitle } from '../utils/folios';
 import { turnedRect } from '../utils/angles';
-import { LayoutName, Shapes, applyLayout, layoutLabel, layoutOf, needsPicture } from '../utils/layouts';
+import { LayoutName, NEW_TEXT, Shapes, applyLayout, layoutHead, layoutLabel, layoutOf, needsPicture } from '../utils/layouts';
+import { autoArrange, chooseFor, keepChanges, switchAuto } from '../utils/autoLayout';
 import { vibrate } from '../utils/haptics';
 import { copyWords, readWords } from '../utils/clipboard';
 import { parseMoteMarkdown } from '../utils/markdownParser';
@@ -20,9 +21,9 @@ import { Note, NoteOp, applyOp, freePlace, isEmptyText, joinNote, pageAttrs, sec
 import { PAGE, PAGE_GRID, freePlaceOnPage, pageRect } from '../utils/pageFlow';
 import { COLUMNS, GAP, Place, ROW } from '../utils/pageGrid';
 import { lineBeforeTurn, rememberTurn } from '../utils/pageTurns';
-import { savePhoto } from '../utils/photoStore';
+import { getPhoto, savePhoto } from '../utils/photoStore';
 import { MASK_NAMES, newShape, paperPlace, pickPage, pictureAngle, pictureParts, placePatch, readPage, shapePlace, snapPatch, turnPicture } from '../utils/pictureMenus';
-import { PAST_GRID, Picture, ShapeName, readPicture } from '../utils/pictures';
+import { PAST_GRID, Picture, ShapeName, photoId, readPicture } from '../utils/pictures';
 import { copyRange, insertAt, plainText, removeRange, visibleAt } from '../utils/richText';
 import { RippleSource } from '../utils/rippleMath';
 import { SolarPalette, getAtmosphericPalette } from '../utils/solarMath';
@@ -63,6 +64,7 @@ import {
 } from './pageTargets';
 import { supportsFlow } from './supportsFlow';
 import { straightBox, textBox } from './turnedText';
+import { useAutoArrange } from './useAutoArrange';
 import { TAP_PAUSE_MS, useHints } from './useHints';
 import { HoldPress, useHold } from './useHold';
 import { useKeyboardInset } from './useKeyboardInset';
@@ -85,7 +87,6 @@ const PANEL_PX = 420; // The fill panel, over fixed pages
 const STRIP_PX = 190; // The angle strip
 const MEDITATION_PX = 190; // Its words stand above the page
 const SETTLE_MS = 600;
-const NEW_TEXT = 'Begin writing here';
 
 const isMenuKey = (e: { key: string; shiftKey: boolean }) => e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey);
 
@@ -124,7 +125,7 @@ function loadSize(src: string): Promise<{ width: number; height: number }> {
 }
 
 export const PageEditor: React.FC<PageEditorProps> = ({
-  editor,
+  editor: base,
   palette,
   ripples,
   isTyping,
@@ -160,6 +161,17 @@ export const PageEditor: React.FC<PageEditorProps> = ({
 
   // ------------------------------------------------------------------------------------- The note
 
+  // What is arranged by hand stays like that in a note that arranges itself
+  const editor: NoteEditor = {
+    ...base,
+    apply: (ops, group) => base.apply(keepChanges(base.latest().note, ops), group),
+    undo: () => settled(base.undo()),
+    redo: () => settled(base.redo()),
+  };
+  const settled = (raw: string) => {
+    auto.settle(raw);
+    return raw;
+  };
   const { shown, note } = editor;
   const shownRaw = useMemo(() => joinNote(shown), [shown]);
   const parsedDoc = useMemo(() => parseMoteMarkdown(shownRaw), [shownRaw]);
@@ -168,6 +180,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const page = readPage(pageAttrs(parsedDoc.pageLines));
   const sections = useMemo(() => sectionsOf(shown), [shown]);
   const isFixed = page.fixed && !isRawEdit && supportsFlow();
+  const isAuto = page.auto && page.fixed && supportsFlow();
 
   // Justified text falls apart in narrow lines, in columns or beside a picture
   const hasBeside = useMemo(() => shown.blocks.some((b) => b.kind === 'picture' && isBeside(readPicture(b.text)!)), [shown]);
@@ -295,7 +308,35 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     return false;
   };
 
+  /** In a note that arranges itself, pictures only go to the words they were put next to. The rest follows. */
+  const dropPictures = async (at: InsertPlace, urls: string[], isDropped = false) => {
+    const { session: since } = editor.latest();
+    const sources = urls.map((url) => patchPictureLine('![Picture](new)', {}, { url }));
+    const shapes = await loadShapes(urls);
+    if (!isStillOpen(since)) return;
+    const now = editor.latest().note;
+    const section = at.spot?.section;
+    const own = section === undefined ? undefined : sectionsOf(now)[section];
+    // Between long text it stands by the words in view. Elsewhere one comes after the other
+    const isInText = own !== undefined && ['story', 'opener'].includes(layoutOf(own.attrs) ?? '');
+    const isAwaited = own !== undefined && needsPicture(own.attrs, own.blocks);
+    const beforeId = isAwaited ? (own.blocks[0]?.id ?? null) : isInText || isDropped ? freePlace(now, textAfter(contentRef.current, at.spot!)) : null;
+    const known = new Set(now.blocks.map(({ id }) => id));
+    const isTypingNow = typedIn() !== null; // Then the pages wait until that is over
+    const next = editor.change((old) => {
+      const filled = sources.reduce((rest, source) => applyOp(rest, { type: 'insert', beforeId, source, section }), old);
+      if (isTypingNow) return filled;
+      const arranged = autoArrange(filled, shapes);
+      const added = arranged.blocks.find(({ id }) => !known.has(id));
+      setSelected(added && urls.length === 1 ? { id: added.id, isInside: false } : null);
+      if (added) goal.current = { section: sectionOf(arranged, added.id), at: performance.now() };
+      return arranged;
+    });
+    if (!isTypingNow) auto.settle(joinNote(next));
+  };
+
   const addPicture = async (at: InsertPlace, url: string, src: string) => {
+    if (isAuto) return dropPictures(at, [url]);
     // A layout that waits for a picture has a place for it
     const own = at.spot && sectionsOf(editor.latest().note)[at.spot.section];
     if (own && needsPicture(own.attrs, own.blocks)) return fillSlot(at.spot!.section, url, src);
@@ -342,6 +383,20 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     }
   };
 
+  /** Several pictures at once, from the phone or dropped on the page. */
+  const addFiles = async (at: InsertPlace, files: File[], isDropped = false) => {
+    setSheet(null);
+    const taken = await Promise.all(files.map(async (file) => ({ file, url: await takeFile(file) })));
+    const opened = taken.flatMap(({ file, url }) => (url === null ? [] : [{ file, url }]));
+    if (opened.length === 0) return;
+    if (isAuto) return dropPictures(at, opened.map(({ url }) => url), isDropped);
+    for (const { file, url } of opened) {
+      const src = URL.createObjectURL(file);
+      await addPicture(at, url, src);
+      URL.revokeObjectURL(src);
+    }
+  };
+
   const applyPicture = async (use: PictureUse, file: File | null, taken: Promise<string | null>) => {
     setSheet(null);
     const url = await taken;
@@ -360,19 +415,32 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   // --------------------------------------------------------------------------------------- Layouts
 
   /** How tall the pictures of the note are for their width. Those that take long to load are left out. */
-  const loadShapes = async (): Promise<Shapes> => {
+  const loadShapes = async (added: string[] = []): Promise<Shapes> => {
     const placed = note.blocks.flatMap((b) => (b.kind === 'picture' ? [readPicture(b.text)!.url] : []));
-    const urls = [...parsedDoc.backdropAssets, ...parsedDoc.depthSplitAssets].map(({ url }) => url).concat(placed);
+    const urls = [...parsedDoc.backdropAssets, ...parsedDoc.depthSplitAssets].map(({ url }) => url).concat(placed, added);
     const shapes: Shapes = {};
-    const loading = urls.flatMap((url) => {
-      const src = photos.src(url);
-      return src ? [loadSize(src).then(({ width, height }) => void (shapes[url] = height / width), () => {})] : [];
+    const loading = urls.map(async (url) => {
+      // A picture that was just added is not on the page yet
+      const id = photoId(url);
+      const isNew = id !== null && !photos.src(url);
+      const blob = isNew ? await getPhoto(id).catch(() => null) : null;
+      const src = blob ? URL.createObjectURL(blob) : photos.src(url);
+      if (!src) return;
+      await loadSize(src).then(({ width, height }) => void (shapes[url] = height / width), () => {});
+      if (blob) URL.revokeObjectURL(src);
     });
     await Promise.race([Promise.all(loading), new Promise((done) => setTimeout(done, SHAPES_MS))]);
     return { ...shapes };
   };
 
-  const chooseLayout = async (section: number, layout: LayoutName) => {
+  const chooseLayout = async (section: number, layout: LayoutName | null) => {
+    if (isAuto || layout === null) {
+      if (!supportsFlow()) return onNotice("This browser can't show pages yet");
+      setSheet(null);
+      const now = editor.latest().note;
+      base.apply([chooseFor(now, section, layout), ...(isAuto ? [] : [switchAuto(true)])]);
+      return onNotice(layout ? layoutLabel(layout) : 'Mote picks the layout');
+    }
     const { session: since } = editor.latest();
     const shapes = await loadShapes();
     if (editor.latest().session === since) lay(section, layout, shapes);
@@ -394,6 +462,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
 
   /** The picture that a layout was waiting for. The page is laid out again around it. */
   const fillSlot = async (section: number, url: string, src: string) => {
+    if (isAuto) return dropPictures({ beforeId: null, spot: { index: 0, section, page: 1, columns: '1', x: 0, y: 0 } }, [url]);
     const { session: since } = editor.latest();
     const [{ width, height }, shapes] = await Promise.all([loadSize(src), loadShapes()]);
     const own = sectionsOf(editor.latest().note)[section];
@@ -741,6 +810,14 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     },
   });
   usePullDown(scrollerRef, contentRef, () => isHeld() || isPressed());
+  const auto = useAutoArrange({
+    editor: base,
+    isOn: isAuto,
+    isBusy: isRawEdit || sheet !== null || filling !== null || angling !== null || dial.target !== null,
+    isMoving: () => isHeld() || isPressed(),
+    keyboard,
+    loadShapes,
+  });
 
   // Follows the words while their size changes under the dial
   useLayoutEffect(() => {
@@ -950,6 +1027,15 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     splitAtCaret(el);
   });
 
+  const onDropFiles = useEffectEvent((e: DragEvent) => {
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (files.length === 0) return;
+    e.preventDefault(); // Or the browser leaves the note and opens the picture
+    const images = files.filter(({ type }) => type.startsWith('image/'));
+    if (isRawEdit || images.length === 0) return onNotice('Only pictures can be dropped here');
+    addFiles(placeAt(e.clientX, e.clientY), images, true);
+  });
+
   const isBreaking = useRef(false); // Shift is held, for a new line in the same paragraph
   const onTextKey = useEffectEvent((e: KeyboardEvent) => {
     const el = textAt(e.target);
@@ -1006,6 +1092,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const textKey = (e: KeyboardEvent) => onTextKey(e);
     const pointerDown = (e: PointerEvent) => onPaperPress(e);
     const key = (e: KeyboardEvent) => onWindowKey(e);
+    const dragOver = (e: DragEvent) => e.dataTransfer?.types.includes('Files') && e.preventDefault();
+    const drop = (e: DragEvent) => onDropFiles(e);
     el.addEventListener('click', clickFirst, true);
     el.addEventListener('click', click);
     el.addEventListener('contextmenu', contextMenu);
@@ -1013,6 +1101,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     el.addEventListener('input', input);
     el.addEventListener('keydown', textKey);
     el.addEventListener('pointerdown', pointerDown);
+    el.addEventListener('dragover', dragOver);
+    el.addEventListener('drop', drop);
     window.addEventListener('keydown', key);
     return () => {
       el.removeEventListener('click', clickFirst, true);
@@ -1022,6 +1112,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
       el.removeEventListener('input', input);
       el.removeEventListener('keydown', textKey);
       el.removeEventListener('pointerdown', pointerDown);
+      el.removeEventListener('dragover', dragOver);
+      el.removeEventListener('drop', drop);
       window.removeEventListener('keydown', key);
     };
   }, []);
@@ -1118,7 +1210,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
       const at = block.kind === 'picture' ? readPicture(block.text)!.page : null;
       return at === null ? [] : [{ type: 'blockAttrs', id: block.id, patch: { page: String(at + before) } }];
     });
-    editor.apply([...moved, { type: 'joinSection', section: currentSection }]);
+    base.apply([...moved, { type: 'joinSection', section: currentSection }]);
   };
 
   /**
@@ -1160,8 +1252,15 @@ export const PageEditor: React.FC<PageEditorProps> = ({
       const line = kind === 'picture' ? lineBeforeTurn(text) : null;
       return line === null ? [] : [{ type: 'text', id, text: line }];
     });
-    editor.apply([turn, ...placed.map(({ op }) => op), ...restored]);
+    base.apply([turn, ...placed.map(({ op }) => op), ...restored]);
     if (placed.length > 0) rememberTurn(placed.map(({ op }, i) => [lineOf(op.id), before[i]]));
+  };
+
+  const setAuto = (isOn: boolean) => {
+    if (isOn && !supportsFlow()) return onNotice("This browser can't show pages yet");
+    setSheet(null);
+    base.apply([switchAuto(isOn)]);
+    onNotice(isOn ? 'Mote arranges this note' : 'Everything stays where it is');
   };
 
   /** Large words and the title stand at the top of the page. */
@@ -1339,6 +1438,9 @@ export const PageEditor: React.FC<PageEditorProps> = ({
           sheet={sheet}
           page={isFixed ? { ...pageOf(currentSection), numbers: page.numbers } : page}
           layout={sheet.kind === 'layout' ? readPage(pageAttrs(parsedDoc.pageLines, sheet.section)).layout : null}
+          isAuto={isAuto}
+          look={sheet.kind === 'layout' ? readPage(pageAttrs(parsedDoc.pageLines, layoutHead(note, sheet.section))).look : null}
+          onAuto={setAuto}
           layoutPages={sheet.kind === 'layout' && isFixed && sections.length > 1 ? `For ${pagesLabel(pagesOf(sheet.section))}` : null}
           keepsDark={isDark ? keepsDark : null}
           onLayout={chooseLayout}
@@ -1377,7 +1479,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
             setSheet(null);
             editor.apply([{ type: 'mask', ref, words }]);
           }}
-          onFile={(use, file) => applyPicture(use, file, takeFile(file))}
+          onFiles={(use, files) => (use.to === 'add' ? addFiles(use.at, files) : applyPicture(use, files[0], takeFile(files[0])))}
           onAddress={(use, url) => applyPicture(use, null, takeAddress(url))}
         />
       )}

@@ -15,7 +15,7 @@ import { getHeadingLevel } from './inlineMarkdown';
 import { isMarked, isTakenOut, markAttrs, readMark, shortSum, takeBackAttrs } from './layoutMarks';
 import { NEW_NOTE_TEXT, parseImageDirective, parseMoteMarkdown } from './markdownParser';
 import { Block, Note, NoteOp, applyOp, blockAttrs, isEmptyText, joinNote, parseNote, raisePage, sameBlocks, sectionsOf } from './noteModel';
-import { CAPTION_GAP, PAGE, PAGE_GRID, textWidth } from './pageFlow';
+import { CAPTION_GAP, PAGE, PAGE_GRID, TEXT_HEIGHT, textWidth } from './pageFlow';
 import { Picture, readPicture } from './pictures';
 import { plainText } from './richText';
 import { StyleSheet, resolveText, styleSheet } from './styles';
@@ -56,10 +56,10 @@ const COVER_FILL = 'sand to rose 165deg';
 const QUOTE_FILL = 'sand 55%';
 const STORY = 'layout:story, columns:2';
 
-const HEADLINE_MAX = 80; // Characters
+export const HEADLINE_MAX = 80; // Characters
 const CAPTION_MAX = 160;
 const CAPTION_BETWEEN = 90; // Below a picture between the paragraphs, where a short one may just be the text going on
-const DECK_MAX = 170; // A first paragraph this short leads into a story
+export const DECK_MAX = 170; // A first paragraph this short leads into a story
 const INTRO_MAX = 300;
 const QUOTE_MAX = 280;
 
@@ -123,19 +123,19 @@ function estimateHeight(blocks: Block[], sheet: StyleSheet, width: number): numb
 
 // ---------------------------------------------------------------------------------------- What blocks are
 
-const styleOf = (block: Block) => parseTextLine(block.attrsLine).style;
-const wordsOf = (block: Block) => plainText(block.text).trim();
-const isText = (block: Block) => block.kind === 'text' && !isEmptyText(block);
-const isHeading = (block: Block) => isText(block) && !styleOf(block) && getHeadingLevel(block.text) > 0;
+export const styleOf = (block: Block) => parseTextLine(block.attrsLine).style;
+export const wordsOf = (block: Block) => plainText(block.text).trim();
+export const isText = (block: Block) => block.kind === 'text' && !isEmptyText(block);
+export const isHeading = (block: Block) => isText(block) && !styleOf(block) && getHeadingLevel(block.text) > 0;
 /** Text that nobody gave a part yet. A heading has one. A color or an alignment is not a part. */
-const isPlain = (block: Block) => isText(block) && !isHeading(block) && !['size', 'dropcap'].some((key) => parseTextLine(block.attrsLine).attrs.has(key)) && !styleOf(block);
+export const isPlain = (block: Block) => isText(block) && !isHeading(block) && !isKept(block) && !['size', 'dropcap'].some((key) => parseTextLine(block.attrsLine).attrs.has(key)) && !styleOf(block);
 const isBody = (block: Block) => isText(block) && (styleOf(block) ?? 'body') === 'body' && !isHeading(block);
-const isShort = (block: Block, limit: number) => wordsOf(block).length < limit && !wordsOf(block).includes('\n');
-const isByline = (block: Block) => styleOf(block) === 'byline' || (isPlain(block) && isShort(block, HEADLINE_MAX) && /^By\s+\S/.test(wordsOf(block)));
-const isQuoted = (block: Block) => isPlain(block) && wordsOf(block).length < QUOTE_MAX && /^(["“„«][^"“”„«»]+["”“»])[.,]?$/.test(wordsOf(block));
-const isSource = (block: Block) => (isPlain(block) || styleOf(block) === 'byline') && isShort(block, HEADLINE_MAX) && /^(—|–|--|By\s)\s*\S/.test(wordsOf(block));
+export const isShort = (block: Block, limit: number) => wordsOf(block).length < limit && !wordsOf(block).includes('\n');
+export const isByline = (block: Block) => styleOf(block) === 'byline' || (isPlain(block) && isShort(block, HEADLINE_MAX) && /^By\s+\S/.test(wordsOf(block)));
+export const isQuoted = (block: Block) => isPlain(block) && wordsOf(block).length < QUOTE_MAX && /^(["“„«][^"“”„«»]+["”“»])[.,]?$/.test(wordsOf(block));
+export const isSource = (block: Block) => (isPlain(block) || styleOf(block) === 'byline') && isShort(block, HEADLINE_MAX) && /^(—|–|--|By\s)\s*\S/.test(wordsOf(block));
 /** Lists and quoted lines are text as it is, not a sentence to set large. */
-const isMarkedUp = (block: Block) => isListText(wordsOf(block));
+export const isMarkedUp = (block: Block) => isListText(wordsOf(block));
 
 export const isListText = (text: string): boolean => /^\s*([-*+•>]|\d+[.)])\s/.test(text);
 const startsWithQuote = (text: string) => /^\s*["“”„«»'‘’‹›]/.test(text);
@@ -143,12 +143,18 @@ const startsWithQuote = (text: string) => /^\s*["“”„«»'‘’‹›]/.te
 export const canHaveCap = (text: string, least: number): boolean => text.trim().length >= least && !isListText(text) && !startsWithQuote(text);
 
 const pictureOf = (block: Block): Picture | null => (block.kind === 'picture' ? readPicture(block.text) : null);
+/** Words that stand there until somebody writes. */
+export const NEW_TEXT = 'Begin writing here';
+export const isWaiting = (block: Block) => [NEW_NOTE_TEXT, NEW_TEXT].includes(wordsOf(block));
+
+/** The person arranged this one in a note that arranges itself. Layouts leave it as it is. */
+export const isKept = (block: Block) => attrMap(blockAttrs(block) ?? '').has('keep');
 /** Photos make the layout. Shapes and stamps on top are decoration, and stay as they are. */
-const isPhoto = (block: Block) => {
+export const isPhoto = (block: Block) => {
   const picture = pictureOf(block);
   return picture !== null && !picture.shape && picture.layer !== 'over';
 };
-const canBeCaption = (block: Block, limit: number) => styleOf(block) === 'caption' || (isPlain(block) && isShort(block, limit) && !isMarkedUp(block) && !isQuoted(block) && !isSource(block) && !isByline(block));
+export const canBeCaption = (block: Block, limit: number) => styleOf(block) === 'caption' || (isPlain(block) && isShort(block, limit) && !isMarkedUp(block) && !isQuoted(block) && !isSource(block) && !isByline(block));
 
 const NO_PLACE: AttrPatch = { page: null, row: null, col: null, span: null, rows: null, down: null, wrap: null, bleed: null };
 const NO_LAYER: AttrPatch = { scrim: null, under: null, backdrop: null, z: null };
@@ -274,14 +280,26 @@ function joinPage(note: Note, section: number): Note {
   return applyOp(note, { type: 'joinSection', section });
 }
 
+/** Whether a page is there only because a layout made it. One that somebody changed since is their own. */
+export function isAddedPage(note: Note, i: number, part: Part): boolean {
+  const attrs = sectionsOf(note)[i]?.attrs ?? '';
+  const mark = readMark(attrs);
+  return i > 0 && mark !== null && mark.note.replace(/\d+$/, '') === part && mark.was === null && !takeBackAttrs(attrs, 'page').isChanged && !isTakenOut(attrs, 'columns', 'page');
+}
+
+/** The section to lay out again for a page that may have come with the layout of an earlier one. */
+export function layoutHead(note: Note, at: number): number {
+  let head = isAddedPage(note, at, 'after') ? at - 1 : at;
+  while (isAddedPage(note, head, 'page')) head--;
+  return head;
+}
+
 /** Joins the pages that an earlier layout made, and takes away what it wrote and nobody changed since. */
-function takeBack(from: Note, at: number): { note: Note; section: number; numbering: AttrPatch } {
+export function takeBack(from: Note, at: number): { note: Note; section: number; numbering: AttrPatch } {
   let note = from;
   const attrsAt = (i: number) => sectionsOf(note)[i]?.attrs ?? '';
   const partOf = (i: number) => (readMark(attrsAt(i))?.note.replace(/\d+$/, '') ?? null) as Part | null;
-  /** A page that somebody changed since is their own, with what it has now. */
-  const isAdded = (i: number, part: Part) =>
-    i > 0 && partOf(i) === part && readMark(attrsAt(i))!.was === null && !takeBackAttrs(attrsAt(i), 'page').isChanged && !isTakenOut(attrsAt(i), 'columns', 'page');
+  const isAdded = (i: number, part: Part) => isAddedPage(note, i, part);
 
   let [first, last] = [at, at];
   while (isAdded(first, 'page')) first--;
@@ -324,9 +342,9 @@ function replaceLine(note: Note, [gap, line]: [number, number], replace: (text: 
 }
 
 /** The picture behind the page or the title becomes one on the grid, clear and without the wash. */
-function takeInBackdrop(note: Note, section: number): Note {
+export function takeInBackdrop(note: Note, section: number): Note {
   const isBackdrop = (text: string) => {
-    const asset = parsePictureLine(text) && parseImageDirective(text.trim());
+    const asset = readPicture(text)?.shape === null && parseImageDirective(text.trim());
     return asset ? asset.plane === -1 || asset.plane === 0.5 : false;
   };
   const spot = linesOf(note, section).find(([gap, line]) => isBackdrop(note.gaps[gap].split('\n')[line]));
@@ -336,7 +354,7 @@ function takeInBackdrop(note: Note, section: number): Note {
 }
 
 /** Where the title is that the page does not show, when no text stands before it on the first pages. */
-function hiddenTitle(note: Note): [gap: number, line: number] | null {
+export function hiddenTitle(note: Note): [gap: number, line: number] | null {
   const first = note.blocks.findIndex(isText);
   return linesOf(note, 0).find(([gap, line]) => (first < 0 || gap <= first) && /^\s*# +\S/.test(note.gaps[gap].split('\n')[line])) ?? null;
 }
@@ -359,7 +377,7 @@ function raisePageLine(note: Note): Note {
  * Lays out one section. Also says which one it is now: a quote from the middle of the text gets a page
  * between two others.
  */
-export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: Shapes = {}): { note: Note; section: number } {
+export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: Shapes = {}, isAuto = false): { note: Note; section: number } {
   const wasLaidOut = sectionsOf(from).some(({ attrs }) => layoutOf(attrs) !== null);
   const clean = takeBack(from, at);
   // The first /page line is there from here on, and says that the note has pages
@@ -367,7 +385,13 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
   const change = (...ops: NoteOp[]) => (note = ops.reduce(applyOp, note));
   const blocksOf = (i: number) => sectionsOf(note)[i]?.blocks ?? [];
   const texts = (i: number) => blocksOf(i).filter(isText);
-  const photos = (i: number) => blocksOf(i).filter(isPhoto);
+  const photos = (i: number) => blocksOf(i).filter((block) => isPhoto(block) && !isKept(block));
+  /** A picture that the person placed has the part of the first one, unless another comes before it. */
+  const isTaken = (i: number) => {
+    const first = blocksOf(i).find(isPhoto);
+    return first !== undefined && isKept(first);
+  };
+  const leadPhoto = (i: number): [Block | undefined, Block[]] => (isTaken(i) ? [undefined, photos(i)] : [photos(i)[0], photos(i).slice(1)]);
   const sheet = () => styleSheet(parseMoteMarkdown(joinNote(note)).styleLines, false, true);
 
   // What stood there before, for the marks
@@ -389,7 +413,7 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
   };
 
   const style = (block: Block, name: StyleName, patch: AttrPatch = {}) =>
-    change({ type: 'blockAttrs', id: block.id, patch, ...(styleOf(block) === name ? {} : { style: name }) });
+    !isKept(block) && change({ type: 'blockAttrs', id: block.id, patch, ...(styleOf(block) === name ? {} : { style: name }) });
 
   /** Gives text a style, and a size where nobody chose one, for this text or for all of its kind. */
   const setSize = (block: Block, name: StyleName, size: number) => {
@@ -397,9 +421,12 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
     style(block, name, isChosen ? {} : { size: String(size) });
   };
 
-  const setPage = (i: number, name: LayoutName, part: Part, { fill, ...patch }: AttrPatch = {}) => {
-    const hasFill = attrList(sectionsOf(note)[i].attrs, 'fill').length > 0;
-    change({ type: 'pageAttrs', section: i, patch: { layout: name, text: null, columns: null, ...patch, ...(fill && !hasFill ? { fill } : {}) } });
+  const setPage = (i: number, name: LayoutName, part: Part, { fill, ...wanted }: AttrPatch = {}) => {
+    // Columns and colors that the person chose stay in a note that arranges itself
+    const isOwn = attrMap(sectionsOf(note)[i].attrs).has('keep');
+    const hasFill = isOwn || attrList(sectionsOf(note)[i].attrs, 'fill').length > 0;
+    const { columns = null, ...patch } = wanted;
+    change({ type: 'pageAttrs', section: i, patch: { layout: name, text: null, ...(isOwn ? {} : { columns }), ...patch, ...(fill && !hasFill ? { fill } : {}) } });
     pages[i].part ??= part;
   };
 
@@ -447,7 +474,7 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
       index = known();
     }
     const [first] = texts(i);
-    const isLine = first && (isHeading(first) || (canUseFirstLine && isPlain(first) && isShort(first, HEADLINE_MAX) && !isQuoted(first) && !isMarkedUp(first) && !isByline(first)));
+    const isLine = first && (isHeading(first) || (canUseFirstLine && !(isAuto && (i > 0 || isWaiting(first))) && isPlain(first) && isShort(first, HEADLINE_MAX) && !isQuoted(first) && !isMarkedUp(first) && !isByline(first)));
     if (index < 0 && isLine) {
       style(first, 'headline');
       index = 0;
@@ -471,7 +498,7 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
     });
   /** Pictures have their caption right below them. */
   const styleCaptions = (i: number, limit?: number) =>
-    photos(i).forEach((photo) => {
+    blocksOf(i).filter(isPhoto).forEach((photo) => {
       const caption = captionOf(i, photo, limit);
       if (caption && !styleOf(caption)) style(caption, 'caption');
     });
@@ -482,7 +509,7 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
   };
 
   const layStory = (i: number, hasHead: boolean, part: Part) => {
-    const { headline, rest } = hasHead ? findHead(i, false) : { headline: undefined, rest: texts(i) };
+    const { headline, rest } = hasHead ? findHead(i, isAuto) : { headline: undefined, rest: texts(i) };
     sizeHeadline(headline, HEADLINES.story);
     setPage(i, 'story', part, { columns: '2' });
     styleCaptions(i);
@@ -491,8 +518,11 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
     styleQuotes(i);
     capParagraph(i);
     // One column wide, on the last lines of the second one
-    const [photo, ...others] = photos(i);
-    release(others);
+    const [first, others] = leadPhoto(i);
+    // Further down in the text it belongs to what is beside it there
+    const isFar = (one: Block) => estimateHeight(blocksOf(i).slice(0, blocksOf(i).findIndex(({ id }) => id === one.id)).filter(isBody), sheet(), COLUMN) > TEXT_HEIGHT;
+    const photo = first && isAuto && isFar(first) ? undefined : first;
+    release(first && !photo ? [first, ...others] : others);
     if (!photo) return;
     const width = textWidth(0, '2');
     const shape = shapes[pictureOf(photo)!.url] ?? 1;
@@ -510,7 +540,7 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
   };
 
   /** A picture whose caption is somewhere in the text is needed there. */
-  const coverPhoto = (i: number) => photos(i).find((photo) => !captionOf(i, photo)) ?? photos(i)[0];
+  const coverPhoto = (i: number) => (isTaken(i) ? undefined : photos(i).find((photo) => !captionOf(i, photo)) ?? photos(i)[0]);
   const send = (i: number, moved: Block[], to: number) => {
     for (const { id } of moved) placeNotes.set(id, placeOf(note, i, id, to));
     for (const { id } of moved) note = sendTo(note, i, id, to, placeNotes.get(id)!);
@@ -530,15 +560,15 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
       bringToFront(i, photo);
       place(photo, { col: 1, span: 6, row: 1, rows: ROWS }, { ...TO_THE_EDGE, under: true, scrim: 'bottom' });
     }
-    setPage(i, 'cover', part, { text: 'bottom', fill: photo ? null : [COVER_FILL] });
+    setPage(i, 'cover', part, { text: 'bottom', fill: photo || isTaken(i) ? null : [COVER_FILL] });
     const all = blocksOf(i);
     const last = Math.max(...[byline ?? headline, photo].map((block) => all.findIndex(({ id }) => id === block?.id)));
     // Shapes and stamps by the title stay with it, and so does a caption that comes right after it
     let next = last + 1;
-    while (all[next] && ((all[next].kind === 'picture' && !isPhoto(all[next])) || all[next].id === caption?.id)) next++;
+    while (all[next] && ((all[next].kind === 'picture' && (!isPhoto(all[next]) || isKept(all[next]))) || all[next].id === caption?.id)) next++;
     const [deck, ...more] = all.slice(next);
     // One short paragraph would be lost on a page of its own
-    const isDeck = deck && more.length === 0 && isText(deck) && isShort(deck, DECK_MAX) && wordsOf(deck) !== NEW_NOTE_TEXT && (isPlain(deck) || styleOf(deck) === 'intro');
+    const isDeck = deck && more.length === 0 && isText(deck) && isShort(deck, DECK_MAX) && !isWaiting(deck) && (isPlain(deck) || styleOf(deck) === 'intro');
     if (isDeck) style(deck, 'intro');
     else {
       release(photos(i).filter(({ id }) => id !== photo?.id));
@@ -546,15 +576,18 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
     }
   };
 
+  /** What the line above the headline takes, where there is one. */
+  const kickerOf = (i: number) => (i === 0 && parseMoteMarkdown(joinNote(note)).clippedSections.length > 0 ? KICKER : 0);
+
   const layOpener = (i: number, part: Part) => {
     useBackdrop(i);
     const { headline, byline, rest } = findHead(i, true);
     const [intro] = rest;
-    const [photo, ...others] = photos(i);
+    const [photo, others] = leadPhoto(i);
     styleCaptions(i);
     const isIntro = intro && isPlain(texts(i).find(({ id }) => id === intro.id)!) && wordsOf(intro).length < INTRO_MAX && !isQuoted(intro) && !isMarkedUp(intro);
     if (isIntro) style(intro, 'intro');
-    sizeHeadline(headline, photo ? HEADLINES.opener : LARGE_OPENER);
+    sizeHeadline(headline, photo || isTaken(i) ? HEADLINES.opener : LARGE_OPENER);
     release(others);
     if (photo) {
       const ids = [headline?.id, byline?.id, intro?.id];
@@ -562,7 +595,7 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
       const hasBody = texts(i).some(isBody);
       const least = (shapes[pictureOf(photo)!.url] ?? 0) > 1.1 ? 14 : 9; // An upright picture has a face to show
       const most = !hasBody ? 24 : least > 9 ? 19 : 16;
-      const masks = i === 0 && parseMoteMarkdown(joinNote(note)).clippedSections.length > 0 ? KICKER : 0;
+      const masks = kickerOf(i);
       // A body that nearly fits below the picture gets the room it needs, so that no page is left with two lines
       const caption = captionOf(i, photo);
       const body = blocksOf(i).filter((block) => isBody(block) && block.id !== caption?.id);
@@ -577,22 +610,27 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
 
   const layEssay = (first: number, part: Part) => {
     useBackdrop(first);
-    const { headline } = findHead(first, false);
+    const { headline } = findHead(first, isAuto);
     sizeHeadline(headline, HEADLINES.essay);
     styleQuotes(first);
     styleCaptions(first, CAPTION_MAX);
     const all = photos(first);
-    setPage(first, 'essay', part, { text: all.length ? null : 'middle' });
+    // Pages that the person took out of a photo essay still count, so that high and low go on in turn
+    const isEssay = sectionsOf(note).slice(0, first).map(({ attrs }) => layoutOf(attrs) === 'essay');
+    const before = isAuto ? first - 1 - isEssay.lastIndexOf(false) : 0;
+    const own = isTaken(first) ? 0 : 1; // Pictures that stand on the first page
+    setPage(first, 'essay', part, { text: all.length || !own ? null : 'middle' });
     // Every picture gets a page with the text up to the next one
-    all.slice(1).forEach(({ id }, i) => {
+    all.slice(own).forEach(({ id }, i) => {
       cut(first + i, id, 'columns:1', 'page');
       setPage(first + i + 1, 'essay', 'page');
     });
-    all.forEach((photo, i) => {
+    all.forEach((photo, n) => {
+      const i = n + 1 - own;
       const caption = captionOf(first + i, photo, CAPTION_MAX);
-      const text = estimateHeight(blocksOf(first + i).filter(({ id }) => id !== caption?.id), sheet(), WIDTH);
+      const text = estimateHeight(blocksOf(first + i).filter(({ id }) => id !== caption?.id), sheet(), WIDTH) + kickerOf(first + i);
       const below = captionRows(caption, WIDTH);
-      const isHigh = i % 2 === 0;
+      const isHigh = (before + i) % 2 === 0;
       // The text on the page takes what it needs, and the picture gets the rest
       const isUpright = (shapes[pictureOf(photo)!.url] ?? 0) > 1.1;
       let rows = text ? Math.floor((TEXT_END - (isHigh ? PAD : PAGE.top + PAD) + (isHigh ? 0 : PAGE.bottom) - text) / PAGE.row) - below : ROWS - (below ? below + 1 : 0);
@@ -617,7 +655,7 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
       const isTitle = before.filter(isPhoto).length < 2 && names !== null && names.length < 2 && names.every(isByline);
       if (isUntouched && isTitle) {
         findHead(i, true);
-        const photo = before.find(isPhoto) ?? coverPhoto(i);
+        const photo = before.find((block) => isPhoto(block) && !isKept(block)) ?? coverPhoto(i);
         const caption = photo && captionOf(i, photo);
         if (caption && caption.id !== quote!.id && !styleOf(caption)) style(caption, 'caption');
         if (photo) bringToFront(i, photo);
@@ -635,9 +673,9 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
       // Pictures before the first words go on to the page after the quote
       const own = blocksOf(i);
       const index = own.findIndex(({ id }) => id === quote.id);
-      send(i, own.slice(0, index).filter(isPhoto), index);
+      send(i, own.slice(0, index).filter((block) => isPhoto(block) && !isKept(block)), index);
     }
-    if (quote) setSize(quote, 'quote', fitSize(wordsOf(quote) === NEW_NOTE_TEXT ? LIKELY_QUOTE : wordsOf(quote), QUOTES, WIDTH / 0.86));
+    if (quote) setSize(quote, 'quote', fitSize(isWaiting(quote) ? LIKELY_QUOTE : wordsOf(quote), QUOTES, WIDTH / 0.86));
     setPage(section, 'quote', part, { text: 'middle', fill: [QUOTE_FILL] });
     const own = blocksOf(section);
     const index = own.findIndex(({ id }) => id === quote?.id);

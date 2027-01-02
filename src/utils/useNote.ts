@@ -31,6 +31,8 @@ export interface NoteEditor {
   apply: (ops: NoteOp[], group?: string) => Note;
   /** Changes the note as a whole, as one step to undo. */
   change: (update: (note: Note) => Note) => Note;
+  /** Changes the note as a whole, as part of the step before it. */
+  arrange: (update: (note: Note) => Note) => Note;
   /** Shows changes without saving them. null goes back to the saved note. */
   preview: (ops: NoteOp[] | null) => void;
   /** Splits a block into paragraphs again once typing in it is over, or goes on in another one. */
@@ -80,6 +82,7 @@ export function useNote(initial: string): NoteEditor {
     open: useCallback((raw) => void commit(openState(raw)), [commit]),
     apply: useCallback((ops, group) => save(ops.reduce(applyOp, latest.current.note), { group }), [save]),
     change: useCallback((update) => save(update(latest.current.note)), [save]),
+    arrange: useCallback((update) => save(update(latest.current.note), { merge: latest.current.history.past.length > 0 }), [save]),
     preview: useCallback((ops) => {
       const { note } = latest.current;
       commit({ shown: ops ? ops.reduce(applyOp, note) : note });

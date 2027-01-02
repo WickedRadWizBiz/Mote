@@ -68,6 +68,9 @@ test('a heading that equals the default title still counts as the title', () => 
 test('getDocumentTitle falls back without a # heading', () => {
   assert.equal(getDocumentTitle('## Only a subheading\ntext'), 'Untitled Mote');
   assert.equal(getDocumentTitle(''), 'Untitled Mote');
+  assert.equal(getDocumentTitle('/text headline\nTide\n\nWords'), 'Tide');
+  assert.equal(getDocumentTitle('/text headline\r\nTide\r\n\r\nWords'), 'Tide');
+  assert.equal(getDocumentTitle('/text headline\n/scrim radial\nWords'), 'Untitled Mote');
 });
 
 const split = (raw: string) => splitProseSource(raw, parseMoteMarkdown(raw).proseLineNumbers);

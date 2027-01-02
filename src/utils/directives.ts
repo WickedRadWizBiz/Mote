@@ -11,10 +11,10 @@ export type StyleName = (typeof STYLE_NAMES)[number];
 export const STYLE_KEYS = ['size', 'weight', 'lines', 'letters', 'words', 'align', 'color', 'fill'] as const;
 /** How a block stands on the page. It belongs to the place and not to the style, so another style keeps it. */
 export const ANGLE_KEYS = ['turn', 'tilt'] as const;
-const TEXT_KEYS: ReadonlySet<string> = new Set([...STYLE_NAMES, ...STYLE_KEYS, ...ANGLE_KEYS, 'dropcap']);
+const TEXT_KEYS: ReadonlySet<string> = new Set([...STYLE_NAMES, ...STYLE_KEYS, ...ANGLE_KEYS, 'dropcap', 'keep']);
 /** What a layout notes about its own changes, see layoutMarks. Alone they say nothing. */
 export const MARK_KEYS = ['by', 'was'] as const;
-const PAGE_KEYS: ReadonlySet<string> = new Set(['columns', 'guides', 'fixed', 'layout', 'text', 'numbers', 'running', 'fill']);
+const PAGE_KEYS: ReadonlySet<string> = new Set(['columns', 'guides', 'fixed', 'layout', 'text', 'numbers', 'running', 'fill', 'auto', 'look', 'held', 'keep']);
 const PLACE_KEYS = ['col', 'span', 'rows', 'page'];
 
 const isStyleName = (name: string): name is StyleName => (STYLE_NAMES as readonly string[]).includes(name);

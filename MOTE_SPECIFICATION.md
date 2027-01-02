@@ -175,7 +175,7 @@ Space was never empty.
 | `/text <style>, <attrs>` | Look of the block that starts on the very next line. The style name may be left out. |
 | `/style <style> <attrs>` | Changes a style for the whole note. |
 | `/clip <words> :: <attrs>`, `/punch <words> :: <attrs>` | Large words (section 4.3), with `fill:<layer>` and `here`. |
-| `/page <attrs>` | The first one holds the settings of the note: `fixed` (section 4.5), `columns:1\|2\|3\|62/38`, `guides:16\|24\|32`, `fill:<layer>`. Each later one starts a new page there, with its own `columns` and `fill`. `layout:cover\|opener\|story\|essay\|quote` says which starter layout was chosen, and `text:middle\|bottom` where text that does not fill its first page stands (section 4.6). `numbers` and `running` (or `running:<words>`) in the first one count for the whole note, and `off` in a later one hides them there (section 4.7). |
+| `/page <attrs>` | The first one holds the settings of the note: `fixed` (section 4.5), `columns:1\|2\|3\|62/38`, `guides:16\|24\|32`, `fill:<layer>`. Each later one starts a new page there, with its own `columns` and `fill`. `layout:cover\|opener\|story\|essay\|quote` says which starter layout was chosen, and `text:middle\|bottom` where text that does not fill its first page stands (section 4.6). `numbers` and `running` (or `running:<words>`) in the first one count for the whole note, and `off` in a later one hides them there (section 4.7). `auto`, `look`, `held` and `keep` belong to Auto Arrange (section 4.6.1). |
 | `[words :: attrs]` | The look of some words. `**bold**` and `*italic*` stay ordinary Markdown. |
 | `![alt :: attrs](url)` | A picture. `photo:<id>` is a photo stored on this device. `shape:box`, `shape:circle` and `shape:line` are drawn instead and take the same attributes. |
 
@@ -250,6 +250,26 @@ Space was never empty.
 - **Edge to edge**, a picture shows without its round corners, line and fit. They return with the next layout.
 - **Old backdrops** (`under`, `depth`) become the picture of the layout, clear and without fade, blur and blend. `/scrim` lines stay in the note and draw no wash on pages with a layout. `/clip` and `/punch` words at the top are the name of the magazine on a cover, and a small line above the headline elsewhere.
 - **Missing pictures**: A layout that wants a picture shows **Add picture** where there is room. It is only on the screen. The button is low in the frame, `44px` tall. The picture then goes into its place, also with Add → Picture.
+
+### 4.6.1 Auto Arrange
+`auto` on the first `/page` line makes a note arrange itself (`autoLayout.ts`). It is on in new notes. Older notes are without it until it is turned on, in the Pages sheet or with **Auto** in the Layout sheet. Each part of the note gets the first look that fits:
+
+| What is in it | Look |
+| :--- | :--- |
+| One quote, with at most a title, a name and a picture | Quote page |
+| No picture, and less than `450` characters | Plain page |
+| No picture, and more text | Two-column story |
+| One picture, a title and at most one paragraph under `170` characters | Cover |
+| Up to `450` characters for each picture | Photo essay |
+| A picture before longer text | Feature opener |
+| Pictures further down in longer text | Two-column story. A picture on a later page stays between its paragraphs |
+
+- **When**: After each change, as part of the same step to undo. Never while something is typed or held, or while a dial, sheet or panel is open. Putting the keyboard away ends typing. A note that is opened stays as it was left, and so does one after Undo.
+- **What a person arranges stays**: A picture that was moved, sized, turned or framed gets `keep`, and so does text that was made plain or whose drop cap was changed. The pages it stands on keep their look (`held:<layout>`, with `split` on a page that goes back to the others once the picture is given back) while the rest goes on arranging itself. Columns and fills that a person chose stay too (`keep` on the `/page` line). Zoom and crop inside a frame do not take a picture out of the layout.
+- **Giving back**: **Wrap → Arrange again** on the dial of such a picture, or **Effects → Clear** on text.
+- **Choosing a look**: A layout that is picked while it is on stays (`look:<layout>`) and is arranged anew with each change. **Auto** leaves the choice to the rules again.
+- **Turning it off** (`auto:off`) changes nothing on the page. What is moved from then on also has `keep`, for when it is turned on again.
+- **Adding**: Several pictures can be picked at once, or dropped on the page. In a story or an opener they go to the words in view, elsewhere to the end of the page.
 
 ### 4.7 Page Numbers & Running Titles
 - They stand in the bottom margin and are not part of the text. The number is on the outer side of its page, as the pages are paired, and the title on the inner side: with a cover, odd numbers are on the right, as in a printed magazine. Without one, page 1 is the left page of its pair, so odd numbers are on the left.
@@ -493,7 +513,7 @@ MIDI-accurate pitch engine ($f = 440 \cdot 2^{(\text{midi} - 69)/12}$, where $A4
   2. *Solar Chronometry & Spatial Depth* — demonstrates `Z +0.5` depth split, `/scrim bottom`, `/blend screen`, and `/punch LIGHT & SHADOW`.
   3. *Procedural Solitude* — demonstrates minimal backdrop-free meditation writing with `/clip DRIFT`.
 - **Document & Publishing Actions (`Menu`)**:
-  - Switch documents or create `+ New Document` pre-seeded with `/scrim radial` and `/clip HORIZON`.
+  - Switch documents or create `+ New Document` that arranges itself (`/page fixed, auto`).
   - **Export Markdown (`.md`)**: Downloads sanitized filename preserving all inline spatial directives. The marks of layouts (section 4.2) are left out, here and in the text copy. Photos are not included: the file keeps their `photo:` names, and a message says "Photos stay on this device".
   - **Export Plain Text (`.txt`)**: Downloads raw text copy.
   - **Print / PDF Layout**, also **Save as PDF** in the Pages sheet: Opens the browser's print dialog, which saves PDFs too.
