@@ -4,8 +4,10 @@ import React from 'react';
 import { Block } from '../utils/noteModel';
 import { PageLook } from '../utils/pictureMenus';
 import { ShapeName } from '../utils/pictures';
+import { LayoutName } from '../utils/layouts';
 import { BottomSheet, SheetField } from './BottomSheet';
-import { PagesSheet, SheetPages } from './PagesSheet';
+import { LayoutSheet } from './LayoutSheet';
+import { PageChoice, PagesSheet, SheetPages } from './PagesSheet';
 import { AddSheet, PictureSheet } from './Sheets';
 import { Spot } from './pagePlaces';
 
@@ -15,11 +17,12 @@ export interface InsertPlace {
   spot?: Spot;
 }
 
-export type PictureUse = { to: 'add'; at: InsertPlace } | { to: 'swap'; id: string };
+export type PictureUse = { to: 'add'; at: InsertPlace } | { to: 'swap'; id: string } | { to: 'slot'; section: number };
 
 export type Sheet =
   | { kind: 'add' }
   | { kind: 'pages' }
+  | { kind: 'layout'; section: number }
   | { kind: 'describe'; id: string }
   | { kind: 'words'; ref: string }
   | { kind: 'picture'; use: PictureUse; startsWithAddress?: boolean };
@@ -36,7 +39,13 @@ interface PageSheetProps {
   onAddText: () => void;
   onAddShape: (shape: ShapeName) => void;
   onReplace: (raw: string) => void;
-  onChangePage: (key: 'columns' | 'guides', value: string) => void;
+  layout: LayoutName | null; // Of the pages that the layout sheet is for
+  layoutPages: string | null;
+  keepsDark: boolean | null; // null when the page is light anyway
+  onLayout: (section: number, layout: LayoutName) => void;
+  onPrint: () => void;
+  onKeepDark: (isOn: boolean) => void;
+  onChangePage: (key: PageChoice, value: string) => void;
   onFixed: (isOn: boolean) => void;
   onGoTo: (page: number) => void;
   onAddPage: () => void;
@@ -64,6 +73,7 @@ export const PageSheet: React.FC<PageSheetProps> = (props) => {
           canShowTitle={titleLine !== -1 && !isTitleShown}
           onPicture={props.onAddPicture}
           onPage={props.fixed && props.onAddPage}
+          onLayout={() => props.onSheet({ kind: 'layout', section: props.fixed?.section ?? 0 })}
           onText={props.onAddText}
           onShape={props.onAddShape}
           onMask={(type, words) => props.onReplace(`${raw}\n/${type} ${words || MASK_WORDS[type]}\n`)}
@@ -76,7 +86,11 @@ export const PageSheet: React.FC<PageSheetProps> = (props) => {
         <PagesSheet
           page={props.page}
           fixed={props.fixed}
+          keepsDark={props.keepsDark}
           onChange={props.onChangePage}
+          onLayout={() => props.onSheet({ kind: 'layout', section: props.fixed?.section ?? 0 })}
+          onPrint={props.onPrint}
+          onKeepDark={props.onKeepDark}
           onFixed={props.onFixed}
           onGoTo={props.onGoTo}
           onAddPage={props.onAddPage}
@@ -84,6 +98,8 @@ export const PageSheet: React.FC<PageSheetProps> = (props) => {
           onClose={close}
         />
       );
+    case 'layout':
+      return <LayoutSheet current={props.layout} forPages={props.layoutPages} onLayout={(layout) => props.onLayout(sheet.section, layout)} onClose={close} />;
     case 'describe':
       return (
         <BottomSheet title="Describe the picture" onClose={close}>
@@ -99,7 +115,7 @@ export const PageSheet: React.FC<PageSheetProps> = (props) => {
     case 'picture':
       return (
         <PictureSheet
-          title={sheet.use.to === 'add' ? 'Add a picture' : 'Choose a picture'}
+          title={sheet.use.to === 'swap' ? 'Choose a picture' : 'Add a picture'}
           startsWithAddress={sheet.startsWithAddress}
           onFile={(file) => props.onFile(sheet.use, file)}
           onAddress={(url) => props.onAddress(sheet.use, url)}

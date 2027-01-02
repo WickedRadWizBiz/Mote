@@ -21,6 +21,8 @@ const LAST_TEXT_ROW = PAGE_ROWS - PAGE.bottom / PAGE.row;
 export const STEP = 6; // Height of the thinnest band
 export const WRAP_PAD = 12; // Between a picture and the text beside it
 const WRAP_ROW_PAD = 6; // Above and below, where the line spacing adds more
+const TOP_PICTURE_PAD = 24; // Below a picture that fills the top of the page
+export const CAPTION_GAP = 6; // Between a picture and its caption
 const MIN_TEXT = 72; // Less room than this beside a picture stays empty
 
 // --------------------------------------------------------------------------------------- Columns
@@ -73,6 +75,7 @@ export interface Obstacle {
   page: number; // Within the section, from 0
   rect: Rect;
   wrap: 'jump' | 'box' | 'outline';
+  isAtTop?: boolean; // Fills the top of the page, with a headline or text right below it
   outline?: Outline; // Counted from the rectangle's corner, starting WRAP_PAD above it
 }
 
@@ -95,14 +98,14 @@ type Span = [left: number, right: number];
 const unite = (a: Span | null, b: Span | null): Span | null => (a && b ? [Math.min(a[0], b[0]), Math.max(a[1], b[1])] : (a ?? b));
 
 /** What a picture covers between two heights on the page, or null when it is not there. */
-function spanAt({ rect, wrap, outline }: Obstacle, top: number, bottom: number): Span | null {
+function spanAt({ rect, wrap, isAtTop, outline }: Obstacle, top: number, bottom: number): Span | null {
   if (wrap === 'outline' && outline) {
     const start = rect.y - WRAP_PAD;
     let span: Span | null = null;
     for (let i = Math.max(0, Math.floor((top - start) / STEP)); i < outline.length && start + i * STEP < bottom; i++) span = unite(span, outline[i]);
     return span && [rect.x + span[0], rect.x + span[1]];
   }
-  const isBeside = bottom > rect.y - WRAP_ROW_PAD && top < rect.y + rect.height + WRAP_ROW_PAD;
+  const isBeside = bottom > rect.y - WRAP_ROW_PAD && top < rect.y + rect.height + (isAtTop ? TOP_PICTURE_PAD : WRAP_ROW_PAD);
   return isBeside ? [rect.x - WRAP_PAD, rect.x + rect.width + WRAP_PAD] : null;
 }
 
@@ -138,6 +141,15 @@ export function bandsForColumn(column: number, columns: string, obstacles: Obsta
   }
   return bands;
 }
+
+/** Where the text of a section stands on its first page, when it does not fill it. */
+export type TextPlace = 'top' | 'middle' | 'bottom';
+
+// The eye takes a little above the middle for the middle
+const SHARE_ABOVE: Record<TextPlace, number> = { top: 0, middle: 0.44, bottom: 1 };
+
+/** The room that stays empty above the text, for the room it leaves. */
+export const roomAbove = (free: number, place: TextPlace): number => Math.max(0, Math.floor((free * SHARE_ABOVE[place]) / STEP) * STEP);
 
 /** Pages that a section needs for its text and for pictures on later pages. */
 export function pageCount(textColumns: number, columns: string, pictures: { page: number }[]): number {

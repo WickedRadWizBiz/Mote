@@ -9,6 +9,10 @@ import { LayerAsset, parseImageDirective } from './markdownParser';
 export type PictureLayer = 'text' | 'under' | 'over';
 export type PictureWrap = 'jump' | 'box' | 'outline';
 
+/** Where a picture fades into the paper, so that text over it can be read. The same words as /scrim. */
+export const SCRIMS = ['bottom', 'top', 'radial'] as const;
+export type Scrim = (typeof SCRIMS)[number];
+
 export const SHAPES = ['box', 'circle', 'line'] as const;
 export type ShapeName = (typeof SHAPES)[number];
 
@@ -32,6 +36,7 @@ export interface Picture {
   line: number;
   snap: boolean;
   bleed: boolean;
+  scrim: Scrim | null;
   dim: number;
   blur: number;
   blend: LayerAsset['blendMode'];
@@ -91,6 +96,7 @@ export function readPicture(line: string): Picture | null {
     line: number('line', shape === 'line' ? 2 : 0, 0, 24),
     snap: attrs.get('snap') !== 'off',
     bleed: asset.bleed,
+    scrim: SCRIMS.find((name) => name === attrs.get('scrim')) ?? null,
     dim: asset.dim,
     blur: asset.blur,
     blend: asset.blendMode,

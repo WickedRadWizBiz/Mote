@@ -6,7 +6,7 @@ import { Pages } from './usePages';
 const MIN_WIDTH = 48;
 const FADE = 16; // To the edge of the paper
 
-export const TurnButtons: React.FC<{ pages: Pages; onTurn: (by: 1 | -1) => void }> = ({ pages: { fit, current, total }, onTurn }) => {
+export const TurnButtons: React.FC<{ pages: Pages; onTurn: (by: 1 | -1) => void }> = ({ pages: { fit, current, hasNext }, onTurn }) => {
   if (fit.side < MIN_WIDTH) return null;
   const button = (by: 1 | -1, label: string, path: string, isPossible: boolean) => (
     <button
@@ -28,7 +28,7 @@ export const TurnButtons: React.FC<{ pages: Pages; onTurn: (by: 1 | -1) => void 
   return (
     <>
       {button(-1, 'Previous page', 'M15 5l-7 7 7 7', current > 0)}
-      {button(1, 'Next page', 'M9 5l7 7-7 7', current + fit.perView < total)}
+      {button(1, 'Next page', 'M9 5l7 7-7 7', hasNext)}
     </>
   );
 };

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  Obstacle, PAGE, TEXT_HEIGHT, bandsForColumn, columnBox, columnsPerPage, fitPages, freePlaceOnPage, pageCount, pagePlaceFor, pageRect, textWidth, typingScale, zoomPages,
+  Obstacle, PAGE, TEXT_HEIGHT, bandsForColumn, columnBox, columnsPerPage, fitPages, freePlaceOnPage, pageCount, pagePlaceFor, pageRect, roomAbove, textWidth, typingScale, zoomPages,
 } from './pageFlow';
 import { outlineFromAlpha } from './outline';
 
@@ -159,4 +159,17 @@ test('while typing, pages get as large as the text needs, and never smaller', ()
   assert.equal(zoomed.perView, fit.perView);
   assert.equal(zoomed.spread, PAGE.width * scale);
   assert.equal(zoomPages(fit, fit.scale, 390, 844, 48).top, fit.top);
+});
+
+test('text at the bottom or in the middle leaves whole steps of room above it', () => {
+  assert.equal(roomAbove(301, 'bottom'), 300);
+  assert.equal(roomAbove(300, 'top'), 0);
+  assert.equal(roomAbove(-40, 'bottom'), 0, 'text that fills the page starts at its top');
+  assert.ok(roomAbove(300, 'middle') < 150 && roomAbove(300, 'middle') > 100);
+});
+
+test('below a picture that fills the top of the page there is a free line', () => {
+  const picture = box({ rect: { x: 0, y: 0, width: 528, height: 240 }, wrap: 'jump' });
+  assert.equal(bandsForColumn(0, '1', [picture])[0].height, 240 + 6 - PAGE.top);
+  assert.equal(bandsForColumn(0, '1', [{ ...picture, isAtTop: true }])[0].height, 240 + 24 - PAGE.top);
 });

@@ -41,6 +41,7 @@ export type DialCommand =
   | 'describe'
   | 'add-picture'
   | 'words'
+  | 'layout'
   | `add-${ShapeName}`;
 
 export interface DialResult {

@@ -2,8 +2,14 @@
 
 import React, { useState } from 'react';
 import { boxFill } from '../utils/fills';
+import { CAPTION_GAP } from '../utils/pageFlow';
 import { COLUMNS, GAP, PictureLayout, ROW, Rect, pictureLayout } from '../utils/pageGrid';
 import { Picture } from '../utils/pictures';
+
+/** On the screen, pictures that bleed end where the paper is cut. What is seen in them stays in its place. */
+export interface PaperRect extends Rect {
+  cut?: { left: number; right: number };
+}
 
 interface PictureBlockProps {
   id: string;
@@ -12,7 +18,9 @@ interface PictureBlockProps {
   hasTextBelow: boolean;
   usedRows: number; // Rows already taken on this side by an earlier picture of the same paragraph
   /** Fixed pages: where it stands, or that it takes the width of its column where it is written. */
-  paper?: Rect | 'column';
+  paper?: PaperRect | 'column';
+  words?: number; // Height of the words that stand at its foot, px
+  hasCaption?: boolean; // In a column, the text right after it belongs to it
   pageSide: number; // Space from the text to the edge of the page, for pictures that bleed
   isSelected: boolean;
   isInside: boolean; // Dragging moves the picture in its frame
@@ -64,6 +72,8 @@ function columnBoxStyle({ rows, span }: Picture): React.CSSProperties {
   const width = (span / COLUMNS) * (PHONE_TEXT + GAP) - GAP;
   return { width: '100%', aspectRatio: rows === null ? undefined : `${width} / ${rows * ROW}`, maxHeight: 600 };
 }
+
+const cutStyle = ({ cut }: PaperRect) => (cut && (cut.left || cut.right) ? ({ '--cut-left': `${cut.left}px`, '--cut-right': `${cut.right}px` } as React.CSSProperties) : {});
 
 const blendsWithPage = ({ layer, shape }: Picture) => layer === 'over' || shape !== null;
 
@@ -120,6 +130,8 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
   hasTextBelow,
   usedRows,
   paper,
+  words,
+  hasCaption,
   pageSide,
   isSelected,
   isInside,
@@ -133,8 +145,8 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
     paper === undefined
       ? [blockStyle(picture, layout, usedRows), boxStyle(picture, layout, pageSide)]
       : paper === 'column'
-        ? [{ marginBottom: ROW }, columnBoxStyle(picture)]
-        : [{ position: 'absolute' as const, left: paper.x, top: paper.y, width: paper.width, height: paper.height }, { height: '100%' }];
+        ? [hasCaption ? { marginBottom: CAPTION_GAP, breakAfter: 'avoid' as const } : { marginBottom: ROW }, columnBoxStyle(picture)]
+        : [{ position: 'absolute' as const, left: paper.x, top: paper.y, width: paper.width, height: paper.height, ...cutStyle(paper) }, { height: '100%' }];
 
   return (
     <div data-block={id} className={paper === 'column' ? 'picture page-block' : 'picture'} style={outer}>
@@ -162,6 +174,7 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
             !shape && src && <img src={src} alt={picture.alt} draggable={false} style={imageStyle(picture)} onError={() => setBrokenSrc(src)} />
           )}
           {!shape && !isMissing && <Fills values={picture.fills} />}
+          {picture.scrim && !shape && !isMissing && <span className="picture-scrim" data-scrim={picture.scrim} style={words ? ({ '--words': `${words}px` } as React.CSSProperties) : undefined} />}
           {/* Drawn on top, so the line follows the corners and never moves the picture */}
           {picture.line > 0 && shape !== 'line' && <span className="picture-line" style={{ borderWidth: picture.line }} />}
         </div>

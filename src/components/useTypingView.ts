@@ -137,7 +137,7 @@ export function useTypingView(scroller: RefObject<HTMLElement | null>, content: 
       if (way > 1 && !isDown.current) scroller.current.scrollTo({ ...to, behavior: isInstant ? 'instant' : 'smooth' });
       return;
     }
-    if (Math.floor(line.page / pages.fit.perView) !== Math.floor(pages.current / pages.fit.perView)) pages.goTo(line.page);
+    if (!pages.isInView(line.page)) pages.goTo(line.page);
     else if (line.page !== pages.active) pages.setActive(line.page);
     const under = line.box.bottom + ABOVE_KEYBOARD - (window.innerHeight - keyboard);
     if (keyboard > 0 && under > 0) scrollWhenSettled(scroller.current, under);

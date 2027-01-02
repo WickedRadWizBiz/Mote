@@ -6,8 +6,14 @@
 import React, { RefObject, useLayoutEffect, useRef } from 'react';
 import { PAGE } from '../utils/pageFlow';
 
-const WORK = '[data-select], [data-grid], .paper-shadow, .paper-empty, .picture-missing button';
+const WORK = '[data-select], [data-grid], [data-slot], .paper-shadow, .paper-empty, .picture-missing button';
 const WORK_ATTRIBUTES = ['contenteditable', 'data-editing', 'data-block', 'data-picture', 'data-mask', 'data-paper', 'data-flow', 'data-section-flow', 'data-loose', 'data-cap', 'tabindex', 'role'];
+
+/** Takes everything off a copy that belongs to working on the page. */
+export function cleanCopy(copy: HTMLElement): void {
+  for (const el of copy.querySelectorAll(WORK)) el.remove();
+  for (const el of copy.querySelectorAll('*')) for (const name of WORK_ATTRIBUTES) el.removeAttribute(name);
+}
 
 /** Copies one page out of the row of pages, without anything that belongs to working on it. */
 export function copyPage(strip: HTMLElement, page: number): HTMLElement {
@@ -20,14 +26,20 @@ export function copyPage(strip: HTMLElement, page: number): HTMLElement {
     const isOnPage = !el.dataset.paper && !el.dataset.sectionFlow && left < (page + 1) * PAGE.width && left + (parseFloat(el.style.width) || PAGE.width) > page * PAGE.width;
     if (isPaper || isText || isOnPage) copy.append(el.cloneNode(true));
   }
-  for (const el of copy.querySelectorAll(WORK)) el.remove();
-  for (const el of copy.querySelectorAll('*')) for (const name of WORK_ATTRIBUTES) el.removeAttribute(name);
+  cleanCopy(copy);
+  // Pictures reach the edge of the paper, which is cut a little on the screen
+  for (const { style } of copy.querySelectorAll<HTMLElement>('.picture')) {
+    const [left, right] = ['--cut-left', '--cut-right'].map((name) => parseFloat(style.getPropertyValue(name)) || 0);
+    if (!left && !right) continue;
+    Object.assign(style, { left: `${parseFloat(style.left) - left}px`, width: `${parseFloat(style.width) + left + right}px` });
+    for (const name of ['--cut-left', '--cut-right']) style.removeProperty(name);
+  }
   // The whole page, not the part of it that is shown on the screen
   const own = copy.querySelector<HTMLElement>('.paper')!;
   Object.assign(own.style, { left: `${page * PAGE.width}px`, width: `${PAGE.width}px` });
   own.removeAttribute('data-side');
   copy.removeAttribute('data-strip');
-  copy.style.color = getComputedStyle(strip).color; // Around the copy it may be another
+  copy.style.color = 'var(--swatch-ink)'; // Around the copy it may be another
   Object.assign(copy.style, { left: `${-page * PAGE.width}px`, top: '0', transform: 'none' });
   return copy;
 }

@@ -46,6 +46,7 @@ interface AddSheetProps {
   canShowTitle: boolean;
   onPicture: () => void;
   onPage: (() => void) | null; // On fixed pages only
+  onLayout: () => void;
   onText: () => void;
   onShape: (shape: ShapeName) => void;
   onMask: (type: 'clip' | 'punch', words: string) => void;
@@ -53,7 +54,7 @@ interface AddSheetProps {
   onClose: () => void;
 }
 
-export const AddSheet: React.FC<AddSheetProps> = ({ canShowTitle, onPicture, onPage, onText, onShape, onMask, onShowTitle, onClose }) => {
+export const AddSheet: React.FC<AddSheetProps> = ({ canShowTitle, onPicture, onPage, onLayout, onText, onShape, onMask, onShowTitle, onClose }) => {
   const [isShape, setIsShape] = useState(false);
   const [mask, setMask] = useState<'clip' | 'punch' | null>(null);
   const title = mask === 'clip' ? 'Photo text' : mask === 'punch' ? 'Cut-out text' : isShape ? 'Shape' : 'Add';
@@ -82,6 +83,7 @@ export const AddSheet: React.FC<AddSheetProps> = ({ canShowTitle, onPicture, onP
           <SheetRow label="Picture" onClick={onPicture} />
           <SheetRow label="Text" onClick={onText} />
           {onPage && <SheetRow label="Page" onClick={onPage} />}
+          <SheetRow label="Layout" hint="Makes a page like in a magazine" onClick={onLayout} />
           <SheetRow label="Shape" onClick={() => setIsShape(true)} />
           <SheetRow label="Photo text" hint="Large words filled with a photo" onClick={() => setMask('clip')} />
           <SheetRow label="Cut-out text" hint="Large words cut from a card" onClick={() => setMask('punch')} />

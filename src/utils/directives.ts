@@ -10,6 +10,8 @@ export type StyleName = (typeof STYLE_NAMES)[number];
 
 export const STYLE_KEYS = ['size', 'weight', 'lines', 'letters', 'words', 'align', 'color', 'fill'] as const;
 const TEXT_KEYS: ReadonlySet<string> = new Set([...STYLE_NAMES, ...STYLE_KEYS, 'dropcap']);
+/** What a layout notes about its own changes, see layoutMarks. Alone they say nothing. */
+export const MARK_KEYS = ['by', 'was'] as const;
 const PAGE_KEYS: ReadonlySet<string> = new Set(['columns', 'guides', 'fixed', 'layout', 'text', 'numbers', 'running', 'fill']);
 const PLACE_KEYS = ['col', 'span', 'rows', 'page'];
 
@@ -67,8 +69,14 @@ export function patchTextLine(line: string, patch: AttrPatch, style?: StyleName)
     raw = patchAttrs(raw, Object.fromEntries(STYLE_NAMES.map((name) => [name, null])));
     raw = raw ? `${style}, ${raw}` : style;
   }
-  raw = patchAttrs(raw, patch);
-  if (!raw) return '';
+  return writeTextAttrs(line, patchAttrs(raw, patch));
+}
+
+const saysNothing = (raw: string) => parseAttrs(raw).every(({ key }) => (MARK_KEYS as readonly string[]).includes(key));
+
+/** Puts other attributes on a /text line, with its line break. */
+export function writeTextAttrs(line: string, raw: string): string {
+  if (saysNothing(raw)) return '';
   return line ? line.replace(/^(\s*\/text[ \t]+).*?(\s*)$/s, (_, before, after) => before + raw + after) : `/text ${raw}\n`;
 }
 
@@ -103,6 +111,22 @@ export function patchPictureLine(line: string, patch: AttrPatch, next: { alt?: s
   if (attrs) text = rest.length ? `${label}::${attrs}` : `${label.trimEnd()} :: ${attrs}`;
   else if (rest.length) text = label.trimEnd();
   return open + text + middle + (cleanUrl ?? url) + close;
+}
+
+/** The attributes of a picture exactly as written, or null when it has none. */
+export const pictureAttrs = (line: string): string | null => {
+  const [, , config] = line.match(PICTURE_LINE) ?? [];
+  const at = config?.indexOf('::') ?? -1;
+  return at < 0 ? null : config.slice(at + 2);
+};
+
+/** Puts other attributes on a picture line. */
+export function writePictureAttrs(line: string, raw: string | null): string {
+  return line.replace(PICTURE_LINE, (_, open, config: string, middle, url, close) => {
+    const [label] = config.split('::');
+    const hadSome = config !== label;
+    return open + (raw === null ? label.trimEnd() : hadSome ? `${label}::${raw}` : `${label.trimEnd()} ::${/^\s/.test(raw) ? '' : ' '}${raw}`) + middle + url + close;
+  });
 }
 
 const MASK_KEYS: ReadonlySet<string> = new Set(['here', 'fill']);

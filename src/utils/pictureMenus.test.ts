@@ -125,3 +125,21 @@ test('page choices change the section they are for', () => {
   const raw = '# T\n/page fixed\n\nOne\n\n/page columns:2\n\nTwo';
   assert.equal(after(raw, pickPage('columns', '3', 1).ops), raw.replace('columns:2', 'columns:3'));
 });
+
+test('page numbers and running titles are for the whole note', () => {
+  const pick = (raw: string, option: string) => after(raw, pickPage('numbers', option, 1).ops);
+  const raw = '# T\n/page fixed\n\nOne\n\n/page columns:2\n\nTwo';
+  assert.equal(pick(raw, 'running'), raw.replace('fixed', 'fixed, numbers, running'));
+  assert.equal(pick(pick(raw, 'running'), 'numbers'), raw.replace('fixed', 'fixed, numbers'));
+  assert.equal(pick(pick(raw, 'running'), 'off'), raw);
+  assert.equal(readPage('fixed, numbers, running').numbers, 'running');
+  assert.equal(readPage('fixed, numbers:off').numbers, 'off');
+  assert.deepEqual(pickPage('layout', ''), { command: 'layout' });
+});
+
+test('a soft edge fades one side of a picture into the paper, then the next', () => {
+  const steps = ['a', 'a, scrim:bottom', 'a, scrim:top', 'a, scrim:radial', 'a'].map((attrs) => `![x :: ${attrs.replace('a', 'page:1, row:1, bleed')}](u)`);
+  for (let i = 0; i < 4; i++) assert.equal(after(steps[i], pickPicture(choice(steps[i]), 'frame', 'scrim').ops), steps[i + 1]);
+  assert.equal(readPicture(steps[2])!.scrim, 'top');
+  assert.equal(readPicture('![x :: scrim:sideways](u)')!.scrim, null);
+});

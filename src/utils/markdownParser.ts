@@ -37,6 +37,7 @@ export interface ClippedTextDirective {
 
 export interface ParsedDocument {
   title: string;
+  isUntitled: boolean;
   proseMarkdown: string;
   proseLineNumbers: number[]; // Source line of each line in proseMarkdown
   backdropAssets: LayerAsset[]; // Z -1
@@ -113,6 +114,8 @@ export function readMask(line: string): ClippedTextDirective | null {
 }
 
 const DEFAULT_TITLE = 'Untitled Mote';
+/** The first words of a new note, which wait to be written over. */
+export const NEW_NOTE_TEXT = 'Begin your thought here...';
 
 /**
  * Title shown in the document list: the first `# ` heading without its formatting marks.
@@ -207,6 +210,7 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
 
   return {
     title: title ?? DEFAULT_TITLE,
+    isUntitled: title === null,
     proseMarkdown: cleanProseLines.join('\n'),
     proseLineNumbers,
     backdropAssets,
