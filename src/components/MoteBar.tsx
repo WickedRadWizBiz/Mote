@@ -45,11 +45,11 @@ export const MoteBar: React.FC<MoteBarProps> = ({ canUndo, pageCount, onUndo, on
         onPointerCancel={endHold}
         onPointerLeave={endHold}
         onContextMenu={(e) => e.preventDefault()}
-        onClick={() => {
-          if (wasHeld.current) {
-            wasHeld.current = false;
-            return;
-          }
+        onClick={(e) => {
+          // Only a click of the finger belongs to the hold, and it may never come. One from the keyboard counts no taps.
+          const isHold = wasHeld.current && e.detail > 0;
+          wasHeld.current = false;
+          if (isHold) return;
           vibrate(8);
           onUndo();
         }}

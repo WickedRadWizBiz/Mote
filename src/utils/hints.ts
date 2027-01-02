@@ -15,16 +15,16 @@ export type HintName = keyof typeof HINTS;
 const seen = new Set<string>();
 
 /** The hint, or null when it was shown before, also in an earlier visit. */
-export function takeHint(name: HintName, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): string | null {
+export function takeHint(name: HintName, storage?: Pick<Storage, 'getItem' | 'setItem'>): string | null {
   try {
-    for (const old of JSON.parse(storage.getItem(KEY) ?? '[]')) seen.add(old);
+    for (const old of JSON.parse((storage ?? localStorage).getItem(KEY) ?? '[]')) seen.add(old);
   } catch {
     // Not readable: at least not twice in this visit
   }
   if (seen.has(name)) return null;
   seen.add(name);
   try {
-    storage.setItem(KEY, JSON.stringify([...seen]));
+    (storage ?? localStorage).setItem(KEY, JSON.stringify([...seen]));
   } catch {
     // Storage is full or blocked
   }

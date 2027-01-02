@@ -146,3 +146,12 @@ test('Clear makes the text straight, another style leaves it as it stands', () =
   assert.equal(picked('/text quote, turn:-4, tilt:3\nSpace [was :: turn:8] here.', 'paragraph', 'effects/clear'), '/text quote\nSpace was here.');
   assert.match(picked('/text quote, turn:-4\nSpace.', 'paragraph', 'style/caption'), /^\/text caption, turn:-4\n/);
 });
+
+test('going back to how a heading looks without a style leaves no trace either', () => {
+  const steps = (raw: string, item: string, by: number) => after(raw, liveText(choose(raw, 'paragraph'), item, by).ops);
+  for (const item of ['size', 'spacing']) assert.equal(steps(steps('## One', item, 3), item, -3), '## One');
+  assert.equal(picked('/text align:center\n## One', 'paragraph', 'align/left'), '## One');
+  assert.equal(picked('/style body align:center\n\n/text align:center\n## One', 'paragraph', 'align/left').split('\n\n')[1], '## One');
+  // Without a /text line a title would leave the page
+  assert.equal(picked('/text align:center\n# One', 'paragraph', 'align/left'), '/text align:left\n# One');
+});

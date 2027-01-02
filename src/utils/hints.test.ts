@@ -18,3 +18,15 @@ test('blocked storage still shows a hint only once', () => {
   assert.equal(takeHint('sentence', { getItem: blocked, setItem: blocked }), 'Triple tap again to select the paragraph');
   assert.equal(takeHint('sentence', { getItem: blocked, setItem: blocked }), null);
 });
+
+test('a hint is also given when the browser refuses the storage itself', () => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new Error('refused'); } });
+  try {
+    assert.equal(takeHint('swipe'), 'Swipe to turn the page');
+    assert.equal(takeHint('swipe'), null);
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+    if (own) Object.defineProperty(globalThis, 'localStorage', own);
+  }
+});

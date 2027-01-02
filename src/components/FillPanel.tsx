@@ -288,6 +288,7 @@ const Photos: React.FC<PhotosProps> = ({ pictures, value, onPick, onFile, onAddr
         aria-label="Choose a picture"
         onChange={(e) => {
           const file = e.target.files?.[0];
+          e.target.value = ''; // Or the same file could not be chosen again
           if (file) void take(onFile(file));
         }}
       />

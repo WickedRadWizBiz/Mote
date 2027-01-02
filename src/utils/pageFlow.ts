@@ -120,7 +120,7 @@ export function bandsForColumn(column: number, columns: string, obstacles: Obsta
   const near = obstacles
     .filter((o) => o.page === page && o.rect.x < end && o.rect.x + o.rect.width > start)
     .map((obstacle) => ({ obstacle, isTextLeft: obstacle.rect.x - start >= end - obstacle.rect.x - obstacle.rect.width - EVEN }));
-  const cap = caps.find((c) => c.column === column);
+  const own = caps.filter((c) => c.column === column);
 
   const bands: Band[] = [];
   for (let y = 0; y < TEXT_HEIGHT; y += STEP) {
@@ -134,13 +134,20 @@ export function bandsForColumn(column: number, columns: string, obstacles: Obsta
       else from = Math.max(from, span[1]);
     }
     const isClosed = to - from < MIN_TEXT;
-    if (cap && y + STEP > cap.y && y < cap.y + cap.height) from += cap.width;
+    for (const cap of own) if (y + STEP > cap.y && y < cap.y + cap.height) from += cap.width;
     const band = isClosed ? { left: width, right: 0 } : { left: Math.ceil(from - x), right: Math.ceil(x + width - to) };
     const last = bands[bands.length - 1];
     if (last && last.left === band.left && last.right === band.right) last.height += STEP;
     else bands.push({ height: STEP, ...band });
   }
   return bands;
+}
+
+/** The least width that is left for text between two heights of a column. */
+export function roomBetween(bands: Band[], width: number, top: number, bottom: number): number {
+  let end = 0;
+  const rows = bands.filter(({ height }) => (end += height) > top && end - height < bottom);
+  return Math.min(...rows.map(({ left, right }) => width - left - right));
 }
 
 /** Where the text of a section stands on its first page, when it does not fill it. */

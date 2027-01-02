@@ -6,33 +6,44 @@
 const KEY = 'mote_page_turns';
 const KEPT = 200; // Pictures, over all notes
 
-type Turned = [after: string, before: string][];
+type Turned = [after: string, before: string, note?: string]; // Older ones do not say which note they are from
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
-let known: Turned | null = null;
+let known: Turned[] | null = null;
 
-function read(storage: Store): Turned {
+function read(storage?: Store): Turned[] {
   try {
-    const saved: unknown = JSON.parse(storage.getItem(KEY) ?? '[]');
-    if (Array.isArray(saved)) return saved.filter((pair): pair is Turned[number] => Array.isArray(pair) && pair.length === 2 && pair.every((line) => typeof line === 'string'));
+    const saved: unknown = JSON.parse((storage ?? localStorage).getItem(KEY) ?? '[]');
+    if (Array.isArray(saved)) return saved.filter((turned): turned is Turned => Array.isArray(turned) && (turned.length === 2 || turned.length === 3) && turned.every((part) => typeof part === 'string'));
   } catch {
     // Not readable: only what was turned in this visit is known
   }
   return [];
 }
 
-export function rememberTurn(pictures: Turned, storage: Store = localStorage): void {
-  const all = [...(known ?? read(storage)).filter(([after]) => !pictures.some(([line]) => line === after)), ...pictures];
+export function rememberTurn(pictures: [after: string, before: string][], note: string, storage?: Store): void {
+  const isAgain = ([after, , of]: Turned) => of === note && pictures.some(([line]) => line === after);
+  const all = [...(known ?? read(storage)).filter((turned) => !isAgain(turned)), ...pictures.map(([after, before]): Turned => [after, before, note])];
   known = all.slice(-KEPT);
   try {
-    storage.setItem(KEY, JSON.stringify(known));
+    (storage ?? localStorage).setItem(KEY, JSON.stringify(known));
   } catch {
     // Storage is full or blocked
   }
 }
 
-/** The line of a picture before it got its place, or null when it was changed since. */
-export function lineBeforeTurn(line: string, storage: Store = localStorage): string | null {
-  known ??= read(storage);
-  return known.find(([after]) => after === line)?.[1] ?? null;
+/**
+ * The lines of a note's pictures before they got their places, or null for those that were changed since.
+ * Some may look the same on pages and not before. They are told apart by their order, as long as all are there.
+ */
+export function linesBeforeTurn(lines: string[], note: string, storage?: Store): (string | null)[] {
+  const all = (known ??= read(storage));
+  return lines.map((line, i) => {
+    const same = all.filter(([after]) => after === line);
+    const own = same.filter(([, , of]) => of === note);
+    const turned = (own.length > 0 ? own : same.filter(([, , of]) => of === undefined)).map(([, before]) => before);
+    if (new Set(turned).size < 2) return turned[0] ?? null;
+    const isHere = (other: string) => other === line;
+    return turned.length === lines.filter(isHere).length ? turned[lines.slice(0, i).filter(isHere).length] : null;
+  });
 }

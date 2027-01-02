@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  Obstacle, PAGE, STEP, TEXT_HEIGHT, bandsForColumn, columnBox, columnsPerPage, fitPages, freePlaceOnPage, pageCount, pagePlaceFor, pageRect, roomAbove, textWidth, typingScale, zoomPages,
+  Obstacle, PAGE, STEP, TEXT_HEIGHT, bandsForColumn, columnBox, columnsPerPage, fitPages, freePlaceOnPage, pageCount, pagePlaceFor, pageRect, roomAbove, roomBetween, textWidth, typingScale, zoomPages,
 } from './pageFlow';
 import { cornersOf, turnedRect, turnedSize } from './angles';
 import { isRound, outlineAt, outlineFromAlpha, turnedOutline } from './outline';
@@ -233,4 +233,26 @@ test('a turned picture may reach past the grid, others may not', () => {
   const place = pagePlaceFor(rect, false, 1);
   assert.ok(place.col < 1 && place.col >= 0);
   assert.ok(Math.abs(pageRect(place).x - rect.x) < 1);
+});
+
+test('the room beside a drop cap counts the pictures there', () => {
+  const at = (top: number, bottom: number, obstacles: Obstacle[]) => roomBetween(bandsForColumn(0, '1', obstacles), columnBox(0, '1').width, top, bottom);
+  const picture = box({ rect: { x: PAGE.side + 100, y: PAGE.top + 96, width: 356, height: 96 } });
+  assert.equal(at(0, 60, []), textWidth(0, '1'));
+  assert.equal(at(0, 60, [picture]), textWidth(0, '1'), 'above the picture');
+  assert.equal(at(60, 120, [picture]), 100 - 12, 'the narrowest row counts');
+  assert.equal(at(60, 120, [{ ...picture, wrap: 'jump' }]), 0);
+});
+
+test('every drop cap of a column gets its room', () => {
+  const caps = [
+    { column: 0, y: 0, height: 60, width: 50 },
+    { column: 0, y: 120, height: 60, width: 70 },
+    { column: 1, y: 240, height: 60, width: 90 },
+  ];
+  const width = columnBox(0, '2').width;
+  const plain = bandsForColumn(0, '2', []);
+  const bands = bandsForColumn(0, '2', [], 0, caps);
+  const taken = (top: number, bottom: number) => roomBetween(plain, width, top, bottom) - roomBetween(bands, width, top, bottom);
+  assert.deepEqual([taken(0, 60), taken(66, 114), taken(120, 180), taken(240, 300)], [50, 0, 70, 0]);
 });

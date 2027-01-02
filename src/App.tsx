@@ -356,6 +356,7 @@ export default function App() {
 
           {/* The page: Z-axis canvas, dial, pictures and the bottom bar */}
           <PageEditor
+            noteId={currentDoc.id}
             editor={editor}
             palette={palette}
             ripples={ripples}
