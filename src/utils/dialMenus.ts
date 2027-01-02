@@ -46,6 +46,7 @@ export type DialCommand =
 export interface DialResult {
   ops?: NoteOp[];
   command?: DialCommand;
+  notice?: string; // Said on the page
 }
 
 export const STYLE_LABELS: Record<StyleName, string> = {

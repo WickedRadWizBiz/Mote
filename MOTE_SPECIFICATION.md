@@ -172,7 +172,7 @@ Space was never empty.
 | `/text <style>, <attrs>` | Look of the block that starts on the very next line. The style name may be left out. |
 | `/style <style> <attrs>` | Changes a style for the whole note. |
 | `/clip <words> :: <attrs>`, `/punch <words> :: <attrs>` | Large words (section 4.3), with `fill:<layer>` and `here`. |
-| `/page <attrs>` | Page settings: `columns:1\|2\|3\|62/38`, `guides:16\|24\|32`, `fill:<layer>`. Reserved for later stages and preserved now: `fixed`, `layout`, `text`, `numbers`, `running`. |
+| `/page <attrs>` | The first one holds the settings of the note: `fixed` (section 4.5), `columns:1\|2\|3\|62/38`, `guides:16\|24\|32`, `fill:<layer>`. Each later one starts a new page there, with its own `columns` and `fill`. Reserved for later stages and preserved now: `layout`, `text`, `numbers`, `running`. |
 | `[words :: attrs]` | The look of some words. `**bold**` and `*italic*` stay ordinary Markdown. |
 | `![alt :: attrs](url)` | A picture. `photo:<id>` is a photo stored on this device. `shape:box`, `shape:circle` and `shape:line` are drawn instead and take the same attributes. |
 
@@ -192,7 +192,8 @@ Space was never empty.
   - `cutout:<url>`: Registers foreground subject cutout for `Z +0.5` depth splitting.
 - **Placed pictures**: A picture with `col`, `span`, `rows` or `page` sits on the page grid, on any plane. A picture line without them on the text plane is a picture as wide as the text; on `under` / `over` it stays a full backdrop or stamp.
   - `col:1-6`, `span:1-6`, `rows:n` (24px each), `down:n` rows below the top of the following paragraph. Decimals are allowed off the grid.
-  - `wrap:jump` (text above and below, the default), `wrap:box` (text beside it), `wrap:outline` (shown as `box` for now).
+  - `wrap:jump` (text above and below, the default), `wrap:box` (text beside it), `wrap:outline` (text follows the subject; shown as `box` on the scrolling page).
+  - `page:n` and `row:1-33`: the place on a fixed page, counted within its section. `row` counts from the top of the paper, `down` does not apply there.
   - `fit:cover|contain`, `crop:x/y` in percent, `zoom:n`, `round:<px>|full`, `line:<px>`, `snap:off`.
 - **Directive Isolation**: When rendering the formatted editorial view, `# Title`, `/scrim`, `/blend`, `/clip`, `/punch`, `/text`, `/style`, `/page` and layered `![...]` lines are parsed into structured plane assets and stripped from body prose paragraphs so no raw syntax leaks into the spread. A `# Title` with a `/text` line right above it is also shown on the page.
 
@@ -209,6 +210,22 @@ Space was never empty.
 - **Wrapping**: `wrap:box` floats the picture on the side with less text room, with `shape-outside` keeping lines above it full width. With less than 1.5 grid columns left beside it, the text goes above and below instead.
 - **Baseline guides** (`/page guides:`): Horizontal rules every `16px`, `24px` or `32px`.
 - **Drop caps**: On the first body paragraph unless `dropcap:off`, and on any paragraph with `dropcap`.
+
+### 4.5 Fixed Pages (`/page fixed`)
+- **Pages**: Paper of `528×792px` (2:3, 5.5 × 8.25 in) with side margins of `36px` and `48px` above and below, next to each other in one row. The row is laid out at that size and shown smaller or larger as a whole, so **lines break the same on every screen**.
+- **Flow**: Each section is one block of CSS columns as wide as all its pages. The browser breaks the lines, moves them on to the next column and adds pages as needed. Invisible pairs of floats (`pageFlow.ts`) cut out the margins, a head that runs across all columns, pictures and drop caps. The paragraphs are the same elements as on the scrolling page, so the caret, the keyboard and every gesture work alike.
+- **Columns**: One of `456px`, two of `219px`, three of `140px`, or `264` and `174px` for `62/38`, with `18px` between them.
+- **Alignment**: Text is justified only on pages of one column without a picture beside the paragraph. With two or more columns, and beside a picture, it is left-aligned with hyphens, which leaves no rivers. An explicit `align` always wins. `text-wrap: pretty` avoids a last line of one word where the browser can.
+- **Drop caps** take the measured width of the letter with its quotes. A column with less than `64px` left beside the letter has none. A letter with a tail that reaches the fourth line, as in Q or Ç, keeps that line free too.
+- **Type**: Body `19/24px` on the rows of the page. Paragraphs are told apart by an indent. `/style` lines change the sizes as usual.
+- **Pictures** with `page` and `row` stay where they are, and text of every column flows around them. Text runs on the wider side of a picture in each column and jumps where less than `72px` is left. `wrap:outline` reads the outline from a small copy of the frame, with `12px` around it, so it follows circles and cut-outs. Pictures without a place are as wide as their column, until they are moved. A new picture is half as wide as the page, with text beside it. **Wrap** never changes the size of a picture on pages.
+- **Turning a note into pages** gives a picture that has text beside it a place on the page where its paragraph starts, on pages of one column. One Undo restores the exact source, and so does going back to Scrolling when nothing else changed, also after a restart.
+- **Views**: One page on an upright phone. Two side by side from `900px`, and on a sideways phone from `560px`. Turning the phone keeps the page. Of two pages, the one touched or gone to last is the active one: Add, the Pages sheet and its columns apply to it, and the sheet names it. Swiping is the browser's own scrolling, which stops at every page.
+- **Phone held sideways**: The whole spread fits the screen. The bottom bar stands beside it and the top bar is hidden. The arrow in the corner, "Show the top bar", brings it back.
+- **Typing on a phone**: The pages grow until the text is at least `16px` on the screen, with the line above the keyboard, and shrink again afterwards. Only the scale changes, so no line breaks differently. The page waits for the last tap and up to `300ms` for the keyboard, and moves once.
+- **Touch areas** of handles and small pictures stay `48px` on the screen at every scale.
+- **Colors**: Paper and desk have their own Day, Night and Solar tones, with a soft shadow around the paper and a fold between two pages.
+- Browsers that can't flow text this way keep the scrolling page and say so. The note is not changed.
 
 ---
 
@@ -235,24 +252,31 @@ Mote opens directly into the **Formatted Editorial View** (with a one-tap `Raw E
 | **Drag a selected picture or handle** | Movement `> 8px` | Moves or resizes it. More fingers coming or going do not end the drag. An unselected picture scrolls with the page. |
 | **Double-tap a picture** | 2nd tap within `400ms` | Goes inside the frame: dragging moves the picture, the corner handles and pinching zoom it. A tap outside leaves. |
 | **Triple-tap a picture** | 3rd tap within `400ms` | Turns snapping to the grid on or off, and changes nothing else. |
+| **Swipe on fixed pages** | Sideways, at once | Turns the page, or both pages of a view. |
+| **Drag a picture to the side of the screen** | Rest within `30px` of the side for `500ms`, on fixed pages | Turns the page under the picture. Letting go puts it there, also in another section. No page goes away meanwhile. |
+| **Tap an empty fixed page** | | Starts a paragraph there. |
+| **Tap the page below the text** | On fixed pages | Puts the caret at the end of the text. |
+| **Enter while typing** | On fixed pages | Starts a new indented paragraph, at the start of a paragraph an empty one above it. One left empty leaves nothing behind. `Backspace` at the start joins it to the one before. In the scrolling view, one Enter is a line break and a blank line starts a paragraph. |
 | **Pull down at the top** | Drag down from the top of the page | Rests the page `40%` lower, within reach of the thumb, until it is scrolled or tapped. |
 | **Mouse** | | Click and drag work as in any editor. An unmoved hold or a right-click opens the dial, also on empty page. |
-| **Keyboard** | `Tab`, `Shift+F10` or the Menu key | Focus on text starts editing; the key opens the dial for what is in focus, or for the page. |
+| **Keyboard** | `Tab`, `Shift+F10` or the Menu key | Focus on text starts editing; the key opens the dial for what is in focus, or for the page. On fixed pages, arrows, `Page Up/Down`, `Home` and `End` turn the page when nothing is in focus, and arrows take a selected picture past the side to the next page. |
 
 **No phone menu**: Android shows its Cut/Copy/Paste menu and handles whenever the browser itself has text selected. So words chosen with a finger are only marked (`mote-choice` highlight, or boxes where a browser has no highlights), and the page's own selection stays empty:
 - The second and third `touchstart` of a multiple tap are prevented, as are `selectstart` under a finger and `contextmenu` and `dragstart` by touch, everywhere on the page.
 - If a range appears anyway, it becomes the mark and the browser's own is removed at once, but not while the keyboard composes or changes text.
 - Raw Edit, fields, the mouse and the keyboard keep their own selection and menus.
 
-**Cut, Copy and Paste** stand in a row above the bottom bar or the keyboard (`48px` tall), once the taps are over. With only a cursor there is just Paste, until something is typed. Copy writes plain words. Pasting them back inside Mote keeps their formatting. Each is one step to undo. Where the browser refuses the clipboard, a message says so and names the keyboard's paste button. Typing, on the screen or on a real keyboard, replaces marked words.
+**Cut, Copy and Paste** stand in a row above the bottom bar or the keyboard (`48px` tall), once the taps are over. With only a cursor there is just Paste, until something is typed. Copy writes plain words. Pasting them back inside Mote keeps their formatting. Words put into formatted text take over its look. Bold, italic and color end before a paragraph break and begin again after it, and joining two paragraphs makes them one again. Each is one step to undo. Where the browser refuses the clipboard, a message says so and names the keyboard's paste button. Typing, on the screen or on a real keyboard, replaces marked words.
 
 Word, sentence and paragraph boundaries are found in the visible text, with Unicode word characters `[\p{L}\p{N}_'-]`.
 
-**Hints** fade in at the bottom, above the on-screen keyboard, `400ms` after the last tap, and name the next step. Each is shown once ever:
+**Hints** fade in at the bottom, above the on-screen keyboard, `400ms` after the last tap, and name the next step. A long one wraps, and it moves to the top when it would cover the line being typed. Each is shown once ever:
 - After the caret: "Double tap to select the word"
 - After a word: "Triple tap to select the sentence"
 - After a sentence: "Triple tap again to select the paragraph"
 - Inside a picture: "Drag to move the picture, corners to zoom"
+- After turning a note into pages: "Swipe to turn the page"
+- After adding a picture on a page: "Drag it to the side of the screen for another page"
 
 ### 5.2 Undo
 One history of whole-note source text covers typing, layout and Raw Edit, so Undo restores the exact source. Typing in one paragraph is grouped until a `1s` pause, another paragraph or `40` characters. A dial gesture, a drag, or a change in the Fill panel is one step. `Ctrl/Cmd+Z`, `Shift+Z` and `Y` and the phone keyboard's own undo use the same history, which starts over when another note is opened.
@@ -278,7 +302,7 @@ Holding text, a picture, large words or empty page opens a dial of up to six wed
 | Dial | Wedges and options |
 | :--- | :--- |
 | **Text** | **Style** (six styles) · **Size** (Smaller, Bigger, Lighter, Bolder, Reset) · **Spacing** (Lines, Letters and Reset for a word; Lines, Words and Letters for more) · **Align** (Left, Center, Right, Justify) · **Fill** · **Effects** (Bold, Italic, Drop cap, Clear) |
-| **Picture** | **Fit** (Fill frame, Whole, Move inside, Bigger, Smaller, Reset) · **Wrap** (Beside, Above and below) · **Layer** (In text, Behind, In front, Fade, Blur, Blend) · **Fill** · **Frame** (Square, Rounded, Circle, Line, Snap) · **Swap** (From phone, From address, Describe, Remove) |
+| **Picture** | **Fit** (Fill frame, Whole, Move inside, Bigger, Smaller, Reset) · **Wrap** (Beside, Above and below, on fixed pages also Outline) · **Layer** (In text, Behind, In front, Fade, Blur, Blend) · **Fill** · **Frame** (Square, Rounded, Circle, Line, Snap) · **Swap** (From phone, From address, Describe, Remove) |
 | **Shape** | **Fill** · **Wrap** · **Layer** (without Blur) · **Frame** · **Shape** (Box, Circle, Line, Describe, Remove) |
 | **Large words** (`/clip`, `/punch`) | **Words** · **Fill** · **Move** (Up, Down) · **Remove** |
 | **Page** | **Picture** · **Shape** (Box, Circle, Line) · **Fill** · **Columns** · **Grid** |
@@ -303,8 +327,8 @@ A `56px` bar at the bottom, plus the safe area, with three words and no icons:
 ```
 
 - **Undo**: Tap to undo, hold to redo.
-- **Pages**: A sheet with columns and guides.
-- **Add**: A sheet with Picture, Text, Shape, Photo text (`/clip`), Cut-out text (`/punch`) and Show title.
+- **Pages**: A sheet with the view (Scrolling or Pages), columns and guides. On fixed pages the word is followed by the page in view (`2 / 5`), and the sheet starts with small copies of all pages to go to, **Add page** (after the section in view, with the same look) and **Join to the one before**. Columns apply to the section of the active page, and the sheet says for which pages that is.
+- **Add**: A sheet with Picture, Text, Page (on fixed pages), Shape, Photo text (`/clip`), Cut-out text (`/punch`) and Show title.
 
 ### Haptic Vocabulary (`navigator.vibrate` on Web / `VibrationEffect` on Native Android)
 | Interaction | Pattern |
@@ -477,6 +501,7 @@ Pure computational logic is decoupled from React components for deterministic un
 - **Gesture Boundary Selection Module**: `getWordAtOffset`, `getSentenceAtOffset`, `getParagraphAtOffset`
 - **Note Model Module**: `parseNote`, `joinNote`, `applyOp`, `reconcile`, plus `attrs`, `richText`, `styles`, `pictures`, `fills` and `noteHistory`
 - **Page Layout Module**: `rectFor`, `placeFor`, `pictureLayout`, `dialShape`, `slideTo`, `wedgeAt`, `turnDelta`, `spacingLanes`, with dial menus as data in `dialMenus` (text) and `pictureMenus` (pictures, shapes, large words, page)
+- **Fixed Pages Module**: `bandsForColumn`, `pageCount`, `pageRect`, `pagePlaceFor`, `fitPages`, `outlineFromAlpha`, `typingScale`, `zoomPages`, `rememberTurn`
 - **Musical Scales & Acoustic Categorizer**: `noteToFreq`, `getSolarScale`, `categorizeChar`
 
 ---
@@ -507,19 +532,19 @@ Pure computational logic is decoupled from React components for deterministic un
 
 ## 13. Verification, Automated Test Suite & Known Hardening Items
 
-### Automated Unit Test Coverage (124/124 Passing)
+### Automated Unit Test Coverage (164/164 Passing)
 Run via `npm test`:
 - **Solar Math (`7 tests`)**: Published sunrise/sunset times for five cities, a June day in San Francisco, time zone to coordinates, independence from the device clock zone, noon/midnight elevation bounds, phase threshold mapping, Daylight/Night/Dynamic pigment specs.
 - **Ripple Physics (`4 tests`)**: Active typing suppression, radial outward swell displacement, inner-zone micro-tracking boost, expired ripple pruning.
-- **Markdown & Z-Axis Parser (`10 tests`)** and **Inline Markdown (`6 tests`)**: Image shorthand, slash commands, titles, prose that round-trips without loss, bold and headings.
+- **Markdown & Z-Axis Parser (`11 tests`)** and **Inline Markdown (`6 tests`)**: Image shorthand, slash commands, titles, prose that round-trips without loss, bold and headings.
 - **Audio Scales & Keystrokes (`3 tests`)**: `A4 = 440Hz` / `C4 ≈ 262Hz` accuracy, Daylight/Night LPF & scale specs, vowel vs. consonant vs. punctuation acoustic classification.
 - **Gesture Selection (`4 tests`)**: Unicode word boundary detection, sentence punctuation boundary resolution, double-newline paragraph extraction.
-- **Saved Format (`45 tests`)**: `attrs` (6), `richText` (13), `noteModel` (17), `noteHistory` (4) and `fills` (5): lossless round trips, repeated attributes, edits that change only their own lines, lookalikes that stay prose, block identity, undo grouping.
-- **Layout & Dial (`45 tests`)**: `styles` (4), `pictures` (6), `pageGrid` (4), `dialGeometry` (11), `dialMenus` (12), `pictureMenus` (6) and `hints` (2): color contrast, picture attributes, snapping, wedge choice at every edge and against the spacing lane, circling, what each dial choice writes, hints that show once.
+- **Saved Format (`60 tests`)**: `attrs` (6), `richText` (18), `noteModel` (27), `noteHistory` (4) and `fills` (5): lossless round trips, repeated attributes, edits that change only their own lines, lookalikes that stay prose, block identity, sections, undo grouping.
+- **Layout & Dial (`69 tests`)**: `styles` (6), `pictures` (7), `pageGrid` (4), `pageFlow` (14), `dialGeometry` (11), `dialMenus` (12), `pictureMenus` (11), `pageTurns` (2) and `hints` (2): color contrast, picture attributes, snapping, wedge choice at every edge and against the spacing lane, circling, what each dial choice writes, room for text on fixed pages, outlines, hints that show once.
 
 ### Known Polish & Hardening Items for Next Iterations
 1. **True Per-Word Ripple Geometry**: Measuring real DOM `Range.getClientRects()` or tokenized word spans (while preserving `contentEditable` stability) will elevate rigid-body surface-tension drift from paragraph blocks to individual floating words.
 2. **True Continuous OKLab Interpolation**: Replacing discrete solar phase stops with continuous OKLab `L, a, b` blending across `-18°` to `+65°` solar elevation.
 3. **Optional Backspace Lock in Drift Mode**: Adding a toggleable Backspace guard in Drift Mode to match the PRD's full "Inner Critic" suppression.
 4. **Two-Finger Pinch / `Space + Cmd` Pan-Inside-Glyph**: Extending pointer drag inside `/clip` glyphs to support multi-touch pinch zoom and `Space + Cmd/Ctrl` precision panning.
-5. **Real Phone Pass**: Android's own long-press menu, the on-screen keyboard, two-finger gestures, clipboard permission and haptics can only be checked on a real phone, as can iPhone Safari.
+5. **Real Phone Pass**: Android's own long-press menu, the on-screen keyboard, two-finger gestures, clipboard permission and haptics can only be checked on a real phone, as can iPhone Safari, including fixed pages there.

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseInline } from './inlineMarkdown';
-import { copyRange, insertAt, parseRich, patchRange, plainText, rangeStyle, removeRange, writeWords } from './richText';
+import { RangePatch, copyRange, insertAt, joinRich, parseRich, patchRange, plainText, rangeStyle, removeRange, visibleAt, writeWords } from './richText';
 
 const CORPUS = [
   '',
@@ -129,4 +129,83 @@ test('cutting and pasting any range changes no other letters', () => {
     }
     assert.equal(plainText(insertAt(text, start, 'xyz')), plain.slice(0, start) + 'xyz' + plain.slice(start), `at ${start}`);
   }
+});
+
+/** The same numbers for every run, so that a failure can be repeated. */
+function randomFrom(seed: number) {
+  let state = seed;
+  return (below: number) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return Math.floor((state / 2 ** 32) * below);
+  };
+}
+
+/** Every visible character with its look. Spaces have none, since marks may leave them out. */
+const letters = (text: string) => parseRich(text).flatMap((run) => [...run.text].map((c) => (c.trim() ? `${c}${run.bold ? 'b' : ''}${run.italic ? 'i' : ''}${run.attrs}` : c)));
+
+/** Words with nested bold, italic and color on them. */
+function randomRich(random: (below: number) => number): string {
+  const words = Array.from({ length: 3 + random(6) }, () => ['stone', 'a', 'ledge', 'of', 'tide,', '(light)', 'Ünder', 'end.'][random(8)]);
+  let text = words.join(' ');
+  for (let i = random(5); i > 0; i--) {
+    const from = random(text.length);
+    const patch: RangePatch = [{ bold: true }, { italic: true }, { attrs: { color: 'rust' } }, { attrs: { color: 'sage', size: '24' } }][random(4)] as RangePatch;
+    const next = patchRange(text, from, from + 1 + random(12), patch);
+    if (plainText(next) === plainText(text)) text = next;
+  }
+  return text;
+}
+
+test('splitting and joining formatted text anywhere keeps its letters and their look', () => {
+  const random = randomFrom(7);
+  for (let i = 0; i < 4000; i++) {
+    const text = randomRich(random);
+    const plain = plainText(text);
+    const at = random(plain.length + 1);
+    const [above, below] = [removeRange(text, at, plain.length), copyRange(text, at, plain.length)];
+    const where = JSON.stringify([text, at, above, below]);
+    assert.deepEqual(letters(above), letters(text).slice(0, at), where);
+    assert.deepEqual(letters(below), letters(text).slice(at), where);
+    const joined = joinRich(above, below);
+    assert.deepEqual(letters(joined), letters(text), `${where} ${joined}`);
+    // Any two texts, not only those that were one
+    const other = randomRich(random);
+    const both = joinRich(above, other);
+    assert.deepEqual(letters(both), [...letters(above), ...letters(other)], `${where} + ${other} = ${both}`);
+  }
+});
+
+test('paragraphs put into formatted text take over its look and never show a mark', () => {
+  const random = randomFrom(11);
+  const put = 'one two\n\n\nthree\n\nfour';
+  for (let i = 0; i < 4000; i++) {
+    const text = randomRich(random);
+    const at = random(plainText(text).length + 1);
+    const next = insertAt(text, at, put);
+    const [a, b] = [letters(text), letters(next)];
+    const where = JSON.stringify([text, at, next]);
+    assert.equal(plainText(next), plainText(text).slice(0, at) + put + plainText(text).slice(at), where);
+    assert.deepEqual([...b.slice(0, at), ...b.slice(at + put.length)], a, where);
+    // Each paragraph is read on its own once the note is saved
+    assert.equal(next.split(/\n\s*\n/).map(plainText).join('|'), plainText(next).split(/\n\s*\n/).join('|'), where);
+  }
+});
+
+test('joined pieces of one look have one pair of marks', () => {
+  assert.equal(joinRich('Some *sla*', '*nted words*'), 'Some *slanted words*');
+  assert.equal(joinRich('Some *slanted* ', '*words*'), 'Some *slanted words*');
+  assert.equal(joinRich('**bo**', '**ld** and __x__'), '**bold** and __x__');
+  assert.equal(joinRich('[re :: color:rust]', '[d :: color:rust]'), '[red :: color:rust]');
+  assert.equal(joinRich('**a** ', '*b*'), '**a** *b*');
+  assert.equal(joinRich('One.', 'Two.'), 'One.Two.');
+});
+
+test('paragraphs pasted into bold and colored words', () => {
+  assert.equal(insertAt('Some **bold words** at the end.', 9, 'one\n\ntwo\n\nthree'), 'Some **boldone**\n\n**two**\n\n**three words** at the end.');
+  assert.equal(insertAt('A [red leaf :: color:rust].', 5, ' x\n\ny'), 'A [red x :: color:rust]\n\n[y leaf :: color:rust].');
+});
+
+test('visibleAt counts what is seen before a place in the source', () => {
+  assert.deepEqual([0, 3, 5, 10, 12, 18].map((at) => visibleAt('We **agree** today', at)), [0, 3, 3, 8, 8, 14]);
+  assert.equal(visibleAt('## A [b :: color:rust] c', 99), 5);
 });

@@ -106,3 +106,10 @@ test('a heading is its own block even when it touches other lines', () => {
   assert.deepEqual(source.paragraphs, ['Intro', '## Sub', 'Body\nmore', '### Next', '#### Last']);
   assert.equal(joinProseSource(source), raw);
 });
+
+test('a /page line ends the paragraph above it', () => {
+  const raw = 'One\n/page columns:2\ntwo.\n\nTail.';
+  const source = split(raw);
+  assert.deepEqual(source.paragraphs, ['One', 'two.', 'Tail.']);
+  assert.equal(joinProseSource(source), raw);
+});

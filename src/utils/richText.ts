@@ -153,13 +153,49 @@ export function plainText(text: string): string {
   return splitPieces(text).map((piece) => visible(parseRich(piece.text))).join('');
 }
 
-/** Writes styled words. Blank lines and square brackets can't be inside the marks, so they stay outside. */
-export function writeWords(text: string, attrs: string): string {
-  if (!attrs) return text;
-  return text
-    .split(/(\n[ \t]*\n\s*|[[\]])/)
-    .map((part, i) => (i % 2 || !part ? part : `[${part} :: ${attrs}]`))
-    .join('');
+/** A mark to write at a place in a text. */
+export interface Insert {
+  at: number;
+  mark: string;
+}
+
+/** The marks around every part of a text between the separators. Parts without letters have none, and spaces at the edges stay outside on request. */
+function around(text: string, separators: RegExp, open: string, close: string, isTight: boolean): Insert[] {
+  let at = 0;
+  return text.split(separators).flatMap((part, i) => {
+    const from = at + (isTight ? part.length - part.trimStart().length : 0);
+    at += part.length;
+    const to = at - (isTight ? part.length - part.trimEnd().length : 0);
+    return i % 2 || from >= to ? [] : [{ at: from, mark: open }, { at: to, mark: close }];
+  });
+}
+
+/** Blank lines and square brackets can't be inside [words :: attrs], so they stay outside. */
+export const wordMarks = (text: string, attrs: string): Insert[] => around(text, /(\n[ \t]*\n\s*|[[\]])/, '[', ` :: ${attrs}]`, false);
+
+/** Marks must touch the letters, so spaces at the edges and blank lines go outside them. */
+export const emphasisMarks = (text: string, marker: string): Insert[] => around(text, /(\n\s*\n)/, marker, marker, true);
+
+function putMarks(text: string, inserts: Insert[]): string {
+  return inserts.reduceRight((out, { at, mark }) => out.slice(0, at) + mark + out.slice(at), text);
+}
+
+/** Writes styled words. */
+export const writeWords = (text: string, attrs: string) => (attrs ? putMarks(text, wordMarks(text, attrs)) : text);
+const wrapEmphasis = (text: string, marker: string) => putMarks(text, emphasisMarks(text, marker));
+
+/** Turns a place in the source into one that counts visible text only. */
+export function visibleAt(text: string, offset: number): number {
+  let [seen, source] = [0, 0];
+  for (const piece of splitPieces(text)) {
+    source += piece.marks.length;
+    for (const { text: run, open, close } of parseRich(piece.text)) {
+      source += open.length;
+      seen += Math.max(0, Math.min(run.length, offset - source));
+      source += run.length + close.length;
+    }
+  }
+  return seen;
 }
 
 type Segment = Pick<RichRun, 'text' | 'bold' | 'italic' | 'attrs'>;
@@ -175,14 +211,6 @@ function mergeSegments(segments: Segment[]): Segment[] {
     else merged.push({ text, bold, italic, attrs });
   }
   return merged;
-}
-
-/** Marks must touch the letters, so spaces at the edges and blank lines go outside them. */
-function wrapEmphasis(text: string, marker: string): string {
-  return text
-    .split(/(\n\s*\n)/)
-    .map((part) => part.replace(/^(\s*)([\s\S]*?)(\s*)$/, (_, before, inner, after) => (inner ? before + marker + inner + marker + after : before + after)))
-    .join('');
 }
 
 type Emphasis = (segments: Segment[], bold: string, italic: string) => string;
@@ -234,12 +262,60 @@ function readsAs(source: string, wanted: Segment[]): boolean {
 function serialize(segments: Segment[]): string | null {
   const merged = mergeSegments(segments);
   for (const emphasis of [nested, separate]) {
-    for (const [bold, italic] of [['**', '*'], ['**', '_'], ['__', '*'], ['__', '_']]) {
+    for (const [bold, italic] of MARKERS) {
       const source = writeSegments(merged, emphasis, bold, italic);
       if (readsAs(source, merged)) return source;
     }
   }
-  return null;
+  return mixMarkers(merged);
+}
+
+const MARKERS = [['**', '*'], ['**', '_'], ['__', '*'], ['__', '_']];
+const MOST_MIXED = 24;
+
+/**
+ * Formatting that touches or stands inside words may need bold around italic in one place and italic around
+ * bold in the next, with other markers. Goes along the text and keeps the ways that read well so far.
+ */
+function mixMarkers(segments: Segment[]): string | null {
+  let out = '';
+  for (let from = 0; from < segments.length; ) {
+    let to = from;
+    while (to < segments.length && segments[to].attrs === segments[from].attrs) to++;
+    const best = mixGroup(segments.slice(from, to).map((segment) => ({ ...segment, attrs: '' })));
+    if (best === null) return null;
+    out += writeWords(best, segments[from].attrs);
+    from = to;
+  }
+  return readsAs(out, segments) ? out : null;
+}
+
+function mixGroup(segments: Segment[]): string | null {
+  const ways: Set<string>[] = segments.map(() => new Set<string>());
+  ways.push(new Set());
+  ways[0].add('');
+  segments.forEach((first, at) => {
+    for (const before of [...ways[at]].slice(0, MOST_MIXED)) {
+      for (const outer of ['bold', 'italic'] as const) {
+        let last = at;
+        while (last < segments.length && segments[last][outer] === first[outer]) last++;
+        for (const end of new Set([last, at + 1])) {
+          const part = segments.slice(at, end);
+          const next = segments[end]?.text[0] ?? '';
+          for (const [bold, italic] of MARKERS) {
+            const [around, within] = outer === 'bold' ? [bold, italic] : [italic, bold];
+            const inner = part.map((s) => (s[outer === 'bold' ? 'italic' : 'bold'] ? wrapEmphasis(s.text, within) : s.text)).join('');
+            const source = before + (first[outer] ? wrapEmphasis(inner, around) : inner);
+            // What follows decides, too: a letter right after _words_ makes the marks part of the text
+            const isPlain = end < segments.length && !isFormatted(segments[end]);
+            const seen = [...segments.slice(0, end), ...(isPlain ? [{ ...segments[end], text: next }] : [])];
+            if (readsAs(source + (isPlain ? next : ''), seen)) ways[end].add(source);
+          }
+        }
+      }
+    }
+  });
+  return [...ways[segments.length]][0] ?? null;
 }
 
 export interface RangePatch {
@@ -337,29 +413,96 @@ export function copyRange(text: string, start: number, end: number): string {
   return removeRange(removeRange(text, end, plainText(text).length), 0, start);
 }
 
-/** Puts words in at a visible place. Formatting comes along only into plain text, where marks can't collide. */
-export function insertAt(text: string, at: number, words: string, formatted = words): string {
-  // A letter right beside _italic_ would turn its marks into text, and beside *italic* it does not
-  const isSafe = plainText(putIn(text, at, 'x', 'x')).length === plainText(text).length + 1;
-  return putIn(isSafe ? text : patchRange(text, 0, plainText(text).length, {}), at, words, formatted);
+/** The runs of a piece with other words put in at a visible place, in the look that is there. */
+function putInRuns(runs: Segment[], at: number, words: string): Segment[] {
+  let seen = 0;
+  let isDone = false;
+  return runs.flatMap((run) => {
+    const cut = at - seen;
+    seen += run.text.length;
+    if (isDone || cut > run.text.length) return [run];
+    isDone = true;
+    return [{ ...run, text: run.text.slice(0, cut) + words + run.text.slice(cut) }];
+  });
 }
 
-function putIn(text: string, at: number, words: string, formatted: string): string {
+/** Puts words in at a visible place. In formatted text they take over its look, and marks end before a blank line and begin again after it. */
+export function insertAt(text: string, at: number, words: string, formatted = words): string {
+  // A letter right beside _italic_ would turn its marks into text, and beside *italic* it does not
+  const isSafe = plainText(putIn(text, at, 'x', 'x').join('')).length === plainText(text).length + 1;
+  const base = isSafe ? text : patchRange(text, 0, plainText(text).length, {});
+  const [before, put, after] = putIn(base, at, words, formatted);
+
+  let seen = 0;
+  let out = '';
+  for (const piece of splitPieces(base)) {
+    const runs = parseRich(piece.text);
+    const length = visible(runs).length;
+    if (at > seen + length) {
+      seen += length;
+      out += piece.marks + piece.text;
+      continue;
+    }
+    // Only here can the new words run into marks
+    const pieceEnd = out.length + piece.marks.length + piece.text.length;
+    const wanted = putInRuns(runs, at - seen, words);
+    const now = (before + put + after).slice(out.length + piece.marks.length, pieceEnd + put.length);
+    if (put !== words || !runs.some(isFormatted) || readsAs(now, wanted)) break;
+    const written = serialize(wanted);
+    return written === null ? before + put + after : out + piece.marks + written + base.slice(pieceEnd);
+  }
+  return before + put + after;
+}
+
+const isFormatted = ({ bold, italic, attrs }: Omit<Segment, 'text'>) => bold || italic || attrs !== '';
+
+/** The source before a visible place, what goes there and the source after it. Formatting comes along only into plain text, where marks can't collide. */
+function putIn(text: string, at: number, words: string, formatted: string): [before: string, put: string, after: string] {
   let seen = 0;
   let source = 0;
   for (const piece of splitPieces(text)) {
     source += piece.marks.length;
-    for (const { text: run, open, close, bold, italic, attrs } of parseRich(piece.text)) {
-      if (at <= seen + run.length) {
-        const place = source + open.length + at - seen;
-        const isPlain = !bold && !italic && !attrs && !piece.level;
-        return text.slice(0, place) + (isPlain ? formatted : words) + text.slice(place);
+    for (const run of parseRich(piece.text)) {
+      if (at <= seen + run.text.length) {
+        const place = source + run.open.length + at - seen;
+        return [text.slice(0, place), isFormatted(run) || piece.level ? words : formatted, text.slice(place)];
       }
-      seen += run.length;
-      source += open.length + run.length + close.length;
+      seen += run.text.length;
+      source += run.open.length + run.text.length + run.close.length;
     }
   }
-  return text + formatted;
+  return [text, formatted, ''];
+}
+
+/** Two texts as one. Where both have the same look at the seam, one pair of marks holds them. */
+export function joinRich(a: string, b: string): string {
+  const [left, right] = [splitPieces(a), splitPieces(b)];
+  const [last, first] = [left.pop(), right.shift()];
+  if (!last || !first || first.level || last.text.endsWith('\n')) return a + b;
+  const groups = (text: string) => parseNodes(text).map((node) => flatten([node]));
+  const [before, after] = [groups(last.text), groups(first.text)];
+  const raw = (some: RichRun[][]) => some.flat().map((run) => run.open + run.text + run.close).join('');
+
+  const runs = before.flat();
+  const isSpaced = runs.length > 1 && isBlank(runs[runs.length - 1].text);
+  const [from, to] = [runs[runs.length - (isSpaced ? 2 : 1)], after[0]?.[0]];
+  if (!from || !to) return a + b;
+  const shared = { bold: from.bold && to.bold, italic: from.italic && to.italic, attrs: from.attrs === to.attrs ? from.attrs : '' };
+  const wanted = [...runs, ...after.flat()];
+
+  // As much of the source as possible stays as it is
+  const most = Math.max(before.length, after.length);
+  for (let count = !isFormatted(shared) ? 0 : isSpaced ? 2 : 1; count <= most || count <= 2; count++) {
+    const cut = Math.max(0, before.length - count);
+    const near = before.slice(cut).flat();
+    if (isSpaced && near.length > 1) near.push({ ...near.pop()!, ...shared });
+    const seam = count ? serialize([...near, ...after.slice(0, count).flat()]) : '';
+    const joined = seam === null ? null : raw(before.slice(0, cut)) + seam + raw(after.slice(count));
+    if (joined !== null && readsAs(joined, wanted)) {
+      return [...left, { ...last, text: joined }, ...right].map((piece) => piece.marks + piece.text).join('');
+    }
+  }
+  return a + b;
 }
 
 /** What the range has in common, for showing the current choice. */

@@ -5,6 +5,7 @@ import { StyleName } from '../utils/directives';
 import { letterFill } from '../utils/fills';
 import { ResolvedText } from '../utils/styles';
 import { EditableParagraph } from './EditableParagraph';
+import { FlowText } from './SectionFlow';
 
 interface TextBlockProps {
   id: string;
@@ -13,9 +14,10 @@ interface TextBlockProps {
   hasDropCap: boolean;
   isLoose: boolean; // Narrow lines: break long words
   isFogged: boolean;
+  flow?: FlowText; // On fixed pages only
   drift: { dx: number; dy: number; trackingBoost: number };
   onTextChange: (id: string, text: string) => void;
-  onDone: (id: string) => void;
+  onDone: (id: string, isGoingOn: boolean) => void;
 }
 
 const DROP_CAP =
@@ -34,17 +36,32 @@ function headingVariables(look: ResolvedText): Record<string, string> {
   return variables;
 }
 
-export const TextBlock: React.FC<TextBlockProps> = ({ id, text, look, hasDropCap, isLoose, isFogged, drift, onTextChange, onDone }) => {
+/** Fixed pages break the lines like a magazine and never move a paragraph on its own. */
+function flowStyle(look: ResolvedText, { isIndented, spaceBelow, capWidth }: FlowText): React.CSSProperties {
+  const isShort = look.style === 'headline' || look.style === 'byline' || look.style === 'quote';
+  return {
+    marginBottom: spaceBelow,
+    textIndent: isIndented ? '1.2em' : undefined,
+    hyphens: isShort ? 'manual' : 'auto',
+    breakInside: isShort ? 'avoid' : undefined,
+    breakAfter: look.style === 'headline' ? 'avoid' : undefined,
+    textWrap: isShort ? 'balance' : undefined,
+    ...(capWidth === null ? {} : ({ '--cap': `${capWidth}px` } as React.CSSProperties)),
+  };
+}
+
+export const TextBlock: React.FC<TextBlockProps> = ({ id, text, look, hasDropCap, isLoose, isFogged, flow, drift, onTextChange, onDone }) => {
   const isMoving = drift.dx !== 0 || drift.dy !== 0;
   return (
     <EditableParagraph
       data-block={id}
+      data-cap={flow?.hasCap || undefined}
       text={text}
       onTextChange={(next) => onTextChange(id, next)}
-      onDone={() => onDone(id)}
+      onDone={(isGoingOn) => onDone(id, isGoingOn)}
       className={`transition-transform duration-100 ease-out outline-none cursor-text ${isFogged ? 'opacity-20' : 'opacity-100'} ${
         look.fills.length ? 'mote-fill' : ''
-      } ${hasDropCap ? DROP_CAP : ''}`}
+      } ${flow ? (flow.capWidth === null ? '' : 'page-cap') : hasDropCap ? DROP_CAP : ''}`}
       style={{
         ...headingVariables(look),
         ...(look.fills.length ? letterFill(look.fills) : {}),
@@ -59,6 +76,7 @@ export const TextBlock: React.FC<TextBlockProps> = ({ id, text, look, hasDropCap
         color: look.color === 'ink' ? undefined : `var(--swatch-${look.color})`,
         marginBottom: look.style ? SPACE_BELOW[look.style] : undefined,
         transform: isMoving ? `translate3d(${drift.dx}px, ${drift.dy}px, 0)` : undefined,
+        ...(flow ? flowStyle(look, flow) : {}),
       }}
     />
   );

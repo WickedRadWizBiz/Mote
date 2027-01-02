@@ -31,8 +31,8 @@ export interface NoteEditor {
   apply: (ops: NoteOp[], group?: string) => Note;
   /** Shows changes without saving them. null goes back to the saved note. */
   preview: (ops: NoteOp[] | null) => void;
-  /** Splits a block into paragraphs again once typing in it is over. */
-  settle: (id: string) => void;
+  /** Splits a block into paragraphs again once typing in it is over, or goes on in another one. */
+  settle: (id: string, isTyping?: boolean) => void;
   /** Takes over text that was edited as a whole. */
   replace: (raw: string, group?: string) => void;
   /** Undo and redo return the source they went to. */
@@ -81,9 +81,9 @@ export function useNote(initial: string): NoteEditor {
       const { note } = latest.current;
       commit({ shown: ops ? ops.reduce(applyOp, note) : note });
     }, [commit]),
-    settle: useCallback((id) => {
+    settle: useCallback((id, isTyping) => {
       const { note, history } = latest.current;
-      save(settleNote(note, id), { merge: history.past.length > 0 });
+      save(settleNote(note, id, isTyping), { merge: history.past.length > 0 });
     }, [save]),
     replace: useCallback((raw, group) => {
       const { note, history } = latest.current;

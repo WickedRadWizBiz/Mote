@@ -148,6 +148,10 @@ body, [contenteditable="true"], textarea, p {
   --hub-ink: #fffaf2;
   --grid-column: rgba(120, 80, 40, 0.075);
   --grid-row: rgba(120, 80, 40, 0.13);
+  --paper: color-mix(in srgb, var(--page) 35%, #fffdf9);
+  --desk: color-mix(in srgb, var(--page) 84%, #8a6a4a);
+  --paper-shadow: 0 1px 2px rgba(70, 45, 20, 0.16), 0 10px 30px rgba(70, 45, 20, 0.18);
+  --spine: rgba(80, 55, 30, 0.13);
 }
 
 [data-theme="night"] {
@@ -164,6 +168,10 @@ body, [contenteditable="true"], textarea, p {
   --hub-ink: #171b22;
   --grid-column: rgba(150, 180, 230, 0.07);
   --grid-row: rgba(150, 180, 230, 0.14);
+  --paper: color-mix(in srgb, var(--page) 93%, #fff);
+  --desk: color-mix(in srgb, var(--page) 55%, #000);
+  --paper-shadow: 0 0 0 1px rgba(200, 215, 240, 0.05), 0 10px 34px rgba(0, 0, 0, 0.6);
+  --spine: rgba(0, 0, 0, 0.34);
 }
 
 .page-columns {
@@ -322,6 +330,315 @@ body, [contenteditable="true"], textarea, p {
 
 .picture-handle[data-handle="left"] { left: -25px; cursor: nesw-resize; }
 .picture-handle[data-handle="right"] { right: -25px; cursor: nwse-resize; }
+
+/* -------------------------------------------------------------------------- Fixed pages */
+
+.mote-page[data-fixed] {
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.mote-page[data-zoomed] { scroll-snap-type: none; }
+
+.mote-page[data-fixed]::-webkit-scrollbar { display: none; }
+
+.pages { position: relative; }
+
+.pages-header {
+  position: sticky;
+  z-index: 2;
+  height: 0;
+  padding: 0 14px;
+}
+
+.pages-stop {
+  position: absolute;
+  inset-block: 0;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+
+.pages-strip {
+  --page: var(--paper);
+  position: absolute;
+  isolation: isolate;
+  transform-origin: 0 0;
+  font-family: Newsreader, Georgia, serif;
+}
+
+.paper {
+  position: absolute;
+  top: 0;
+  z-index: -3;
+  height: 792px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--paper);
+}
+
+.paper[data-side="left"]:not([data-is-last]) { border-radius: 2px 0 0 2px; }
+.paper[data-side="right"] { border-radius: 0 2px 2px 0; }
+
+/* One shadow for the pages that are shown together, below all of them */
+.paper-shadow {
+  position: absolute;
+  inset-block: 0;
+  z-index: -4;
+  border-radius: 2px;
+  box-shadow: var(--paper-shadow);
+}
+
+/* Facing pages meet in the middle */
+.paper[data-side]::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 46px;
+  pointer-events: none;
+}
+
+.paper[data-side="left"]:not([data-is-last])::after { right: 0; background: linear-gradient(to left, var(--spine), transparent); }
+.paper[data-side="right"]::after { left: 0; background: linear-gradient(to right, var(--spine), transparent); }
+
+.paper-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: italic 400 24px/1.3 Newsreader, Georgia, serif;
+  color: var(--control-muted);
+  cursor: text;
+}
+
+/* What lies on a single page from edge to edge */
+.paper-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 528px;
+  height: 792px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.paper-layer > * { height: 100%; }
+.pages-strip .page-grid { z-index: auto; }
+
+.page-section {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+}
+
+.page-flow {
+  position: absolute;
+  column-gap: 0;
+  column-fill: auto;
+  hyphenate-limit-chars: 6 3 3;
+}
+
+.page-flow > * { pointer-events: auto; }
+.page-flow > .flow-spacer { pointer-events: none; }
+
+/* The columns begin at the top of the page too, with nothing in them there. Taps are for the head. */
+.page-head > :is(.mote-text, .page-block) {
+  position: relative;
+  z-index: 1;
+}
+
+.page-flow .mote-text {
+  text-wrap: pretty; /* No word alone on a last line, where the browser can */
+  transition: none;
+  orphans: 2;
+  widows: 2;
+  overflow-wrap: break-word;
+}
+
+.page-flow .md-heading { text-indent: 0; }
+
+/* The letter hangs in room that the margins of its lines leave free, see SectionFlow */
+.page-cap::first-letter {
+  -webkit-initial-letter: 3;
+  initial-letter: 3;
+  margin-left: calc(0.5px - var(--cap)); /* Without any width, the letter would fit into a closed band */
+  margin-right: 8px;
+  font-weight: 400;
+  color: var(--drop-cap-color);
+}
+
+.page-cap:is(.mote-fill, :has(.mote-fill))::first-letter {
+  background-image: linear-gradient(currentColor, currentColor);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.cap-probe {
+  left: 0;
+  width: 2000px;
+  visibility: hidden;
+}
+
+/* A block of its own between the paragraphs takes the room that the margins leave */
+.page-block {
+  display: flow-root;
+  min-width: 120px;
+  break-inside: avoid;
+}
+
+.page-block .picture-frame { max-height: 600px; }
+
+/* Large words get as large as the column allows. Nothing here may depend on the width of the screen. */
+.page-block .mote-mask {
+  container-type: inline-size;
+  margin-block: 0 24px;
+}
+
+.page-block .mask-note { display: none; }
+.page-block .mask-words { font-size: min(72px, calc(100cqw / (var(--mask-letters) * 0.92))); line-height: 1.1; }
+.page-block .mask-card { max-width: 100%; padding: 24px 5cqw; }
+.page-block .mask-card .mask-words { font-size: min(56px, calc(88cqw / (var(--mask-letters) * 0.92))); }
+
+.page-depth > div { max-width: none; padding: 0; }
+.page-depth h1 { font-size: 60px; line-height: 1; }
+
+/* Lines, handles and what can be hit are as large on the screen on pages of every size */
+.pages-strip .picture-box::before {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc(50% - 24.5px / var(--scale)));
+}
+
+.pages-strip .picture-select {
+  outline-width: calc(3px / var(--scale));
+  outline-offset: calc(-1px / var(--scale));
+}
+
+/* On a small picture they stand below it and apart, so that it can still be moved */
+.pages-strip .picture-handle {
+  bottom: min(calc(-24.5px / var(--scale)), calc(50% - 49px / var(--scale)));
+  width: calc(49px / var(--scale));
+  height: calc(49px / var(--scale));
+}
+
+.pages-strip .picture-handle::after {
+  inset: calc(10.5px / var(--scale));
+  border-width: calc(3px / var(--scale));
+}
+
+.pages-strip .picture-handle[data-handle="left"] { left: min(calc(-24.5px / var(--scale)), calc(50% - 49px / var(--scale))); }
+.pages-strip .picture-handle[data-handle="right"] { right: min(calc(-24.5px / var(--scale)), calc(50% - 49px / var(--scale))); }
+
+/* A phone held sideways: the pages from top to bottom, the bar beside them and the top bar put away */
+[data-top-hidden] header { visibility: hidden; }
+
+[data-sideways] .pages-header {
+  visibility: hidden;
+  top: 0;
+  background: var(--desk);
+}
+
+[data-sideways][data-top-shown] .pages-header {
+  visibility: visible;
+  height: 44px;
+  margin-bottom: -44px;
+  transform: translateY(48px);
+}
+
+.side-room {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 35;
+  width: calc(var(--side) - 8px);
+  background: var(--desk);
+  box-shadow: 4px 0 6px var(--desk);
+  pointer-events: none; /* A swipe may begin here */
+}
+
+.side-room button {
+  display: grid;
+  place-items: center;
+  width: min(100%, 88px);
+  height: 64px;
+  color: var(--control-ink);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.side-room svg {
+  width: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-sideways] .mote-bar {
+  inset: 0 0 0 auto;
+  grid-template-columns: 1fr;
+  align-content: space-evenly;
+  justify-items: end;
+  pointer-events: none;
+  width: calc(var(--side) - 8px);
+  padding: 0 env(safe-area-inset-right) 0 0;
+  background: var(--desk);
+  box-shadow: -4px 0 6px var(--desk);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+[data-sideways][data-top-shown] :is(.mote-bar, .side-room) { top: 48px; }
+
+[data-sideways] .mote-bar button:nth-child(n) {
+  width: min(100%, 96px);
+  height: auto;
+  min-height: 64px;
+  pointer-events: auto;
+  padding: 0 4px;
+  font-size: 15px;
+  text-align: center;
+  white-space: normal;
+}
+
+[data-sideways] .mote-bar-count { display: block; margin: 4px 0 0; }
+
+/* While typing there the text has the whole width */
+[data-sideways][data-zooming] .mote-bar { visibility: hidden; }
+[data-sideways] .text-actions { bottom: max(8px, calc(var(--keyboard) + 8px)); }
+[data-sideways] .mote-notice { bottom: max(14px, calc(var(--keyboard) + 14px)); }
+
+/* The part of the screen beside the pages */
+.turn-button {
+  position: absolute;
+  inset-block: 0;
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  background: var(--desk);
+  color: var(--control-muted);
+  cursor: pointer;
+  outline: none;
+}
+
+.turn-button[data-side="left"] { left: 0; box-shadow: 8px 0 10px var(--desk); }
+.turn-button[data-side="right"] { right: 0; box-shadow: -8px 0 10px var(--desk); }
+
+.turn-button svg {
+  width: 48px;
+  height: 48px;
+  padding: 13px;
+  border-radius: 50%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.turn-button:hover svg { background: var(--control); }
+.turn-button[aria-disabled="true"] { cursor: default; }
+.turn-button[aria-disabled="true"] svg { opacity: 0; }
+.turn-button:focus-visible svg { box-shadow: 0 0 0 3px var(--accent); }
 
 /* --------------------------------------------------------------------------------- Dial */
 
@@ -507,6 +824,7 @@ body, [contenteditable="true"], textarea, p {
 .mote-bar button {
   height: 56px;
   padding: 0 20px;
+  white-space: nowrap;
   font: 500 17px/1 'Plus Jakarta Sans', system-ui, sans-serif;
   text-align: center;
   cursor: pointer;
@@ -563,8 +881,19 @@ body, [contenteditable="true"], textarea, p {
   white-space: normal;
   padding: 12px 24px;
   transform: translateX(-50%);
+  text-overflow: clip;
+  text-wrap: balance;
   animation: fade-in 260ms ease-out;
 }
+
+/* Out of the way of the line that is being typed */
+.mote-notice[data-at="top"] {
+  top: 60px;
+  bottom: auto;
+  margin-bottom: 0;
+}
+
+[data-sideways] .mote-notice[data-at="top"] { top: 10px; }
 
 .sheet-root {
   position: fixed;
@@ -663,6 +992,82 @@ body, [contenteditable="true"], textarea, p {
   color: var(--hub-ink);
   cursor: pointer;
 }
+
+.mote-bar-count {
+  white-space: nowrap;
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.65;
+}
+
+.page-thumbs {
+  display: flex;
+  gap: 14px;
+  margin: 0 -12px;
+  overflow-x: auto;
+  padding: 6px 24px 10px;
+  scrollbar-width: none;
+}
+
+.page-thumb {
+  flex: none;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--control-muted);
+  cursor: pointer;
+}
+
+.page-window {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.page-window > span {
+  position: absolute;
+  inset: 0 auto auto 0;
+  overflow: hidden;
+  transform-origin: 0 0;
+}
+
+.page-window .pages-strip { cursor: inherit; }
+.page-window .paper { border-radius: 0; }
+
+.page-thumb .page-window {
+  margin-bottom: 9px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--rule), 0 3px 10px rgba(50, 30, 10, 0.14);
+}
+
+.page-thumb[aria-current] { color: var(--accent); font-weight: 700; }
+.page-thumb[aria-current] .page-window { box-shadow: 0 0 0 3px var(--accent); }
+
+.page-name {
+  padding: 2px 0 10px;
+  font-size: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.page-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 4px 12px 14px;
+}
+
+.page-actions button {
+  min-height: 50px;
+  border-radius: 14px;
+  background: var(--control);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.page-actions button:disabled { opacity: 0.4; cursor: default; }
 
 .sheet-choices { padding: 4px 12px 14px; }
 .sheet-choices > span { font-size: 14px; color: var(--control-muted); }

@@ -6,7 +6,8 @@ import { AttrPatch, attrList, attrMap } from './attrs';
 import { DialItem, DialMenu, DialResult, capital, fillLabel, none, round } from './dialMenus';
 import { patchPictureLine } from './directives';
 import { ClippedTextDirective } from './markdownParser';
-import { COLUMNS, Grid, Place, ROW, placeFor, rectFor } from './pageGrid';
+import { PagePlace, bandsForColumn, columnBox, columnsPerPage, pagePlaceFor, pageRect, PAGE } from './pageFlow';
+import { COLUMNS, Grid, Place, ROW, Rect, placeFor, rectFor } from './pageGrid';
 import { Picture, SHAPES, ShapeName, shapeUrl } from './pictures';
 
 export interface PictureChoice {
@@ -15,23 +16,65 @@ export interface PictureChoice {
   picture: Picture;
   grid: Grid;
   height: number; // As shown, px
+  paper?: Paper; // On fixed pages only
+}
+
+/** Where a picture is shown on its fixed page. */
+export interface Paper {
+  page: number; // Within the section, from 1
+  rect: Rect;
+  columns: string;
 }
 
 const NO_LAYER = none(['under', 'over', 'backdrop', 'overlay', 'z', 'depth', 'split']);
 
 /** The place as attributes. */
-export function placePatch({ col, span, rows, down }: Place): AttrPatch {
-  return { col: String(col), span: String(span), rows: String(rows), down: down ? String(down) : null };
+export function placePatch({ col, span, rows, down, page, row }: Place): AttrPatch {
+  const place = { col: String(col), span: String(span), rows: String(rows), down: down ? String(down) : null };
+  return page === undefined ? place : { ...place, page: String(page), row: String(row), down: null };
 }
 
-const placeOf = ({ picture, height }: PictureChoice): Place => ({
-  col: picture.col,
-  span: picture.span,
-  rows: picture.rows ?? Math.max(2, Math.round(height / ROW)),
-  down: picture.down,
-});
+const onPaper = (choice: PictureChoice): choice is PictureChoice & { paper: Paper } => choice.paper !== undefined;
 
-/** Room for text beside the picture. A wide one becomes half as wide, on the right. */
+/** The place on the fixed page. A picture that was in a column stays where it is shown. */
+export function paperPlace({ picture, paper }: PictureChoice & { paper: Paper }): PagePlace & Place {
+  const { page, col, span, row } = picture;
+  if (page !== null) return { col, span, rows: picture.rows ?? Math.max(2, Math.round(paper.rect.height / ROW)), row, page, down: 0 };
+  return { ...pagePlaceFor(paper.rect, true), page: paper.page, down: 0 };
+}
+
+function placeOf(choice: PictureChoice): Place {
+  if (onPaper(choice)) return paperPlace(choice);
+  const { picture, height } = choice;
+  return { col: picture.col, span: picture.span, rows: picture.rows ?? Math.max(2, Math.round(height / ROW)), down: picture.down };
+}
+
+/** Whether a picture on a fixed page covers its columns from side to side, so that no text fits beside it. */
+function coversColumns(place: PagePlace, columns: string): boolean {
+  const rect = pageRect(place);
+  return Array.from({ length: columnsPerPage(columns) }, (_, i) => i).every((column) => {
+    const { width } = columnBox(column, columns);
+    return bandsForColumn(column, columns, [{ page: 0, rect: { ...rect, y: 0, height: PAGE.height }, wrap: 'box' }])[0].left >= width;
+  });
+}
+
+/** Exactly where a picture is shown on its page. A picture that was in a column has its place from now on. */
+function shownPlace({ picture, paper }: PictureChoice & { paper: Paper }): PagePlace & Place {
+  const rows = picture.rows ?? round(paper.rect.height / ROW, 2);
+  if (picture.page !== null) return { col: picture.col, span: picture.span, rows, row: picture.row, page: picture.page, down: 0 };
+  return { ...pagePlaceFor(paper.rect, false), page: paper.page, down: 0 };
+}
+
+/** Text beside a picture on a fixed page. The picture stays as it is. */
+function paperWrap(choice: PictureChoice & { paper: Paper }, wrap: Picture['wrap']): DialResult {
+  const place = shownPlace(choice);
+  return {
+    ops: [{ type: 'blockAttrs', id: choice.id, patch: { ...NO_LAYER, ...placePatch(place), wrap } }],
+    ...(coversColumns(place, choice.paper.columns) ? { notice: 'No room for text beside it. Make it narrower' } : {}),
+  };
+}
+
+/** Room for text beside the picture on the scrolling page. A wide one becomes half as wide, on the right. */
 function besidePatch(choice: PictureChoice): AttrPatch {
   const place = placeOf(choice);
   if (Math.max(place.col - 1, COLUMNS + 1 - place.col - place.span) >= 2) return placePatch(place);
@@ -64,6 +107,10 @@ const orNone = (value: string) => (value === '0' ? null : value);
 /** Snapping off keeps the place. On again, the picture goes to the nearest place on the grid. */
 export function snapPatch(choice: PictureChoice): AttrPatch {
   if (choice.picture.snap) return { snap: 'off' };
+  if (onPaper(choice)) {
+    const place = paperPlace(choice);
+    return { snap: null, ...(choice.picture.page === null ? {} : placePatch({ ...place, ...pagePlaceFor(pageRect(place), true) })) };
+  }
   return { snap: null, ...placePatch(placeFor(rectFor(placeOf(choice), choice.grid), choice.grid, true)) };
 }
 
@@ -81,15 +128,18 @@ const fitItem = ({ fit }: Picture): DialItem => ({
   ],
 });
 
-const wrapItem = ({ wrap, layer }: Picture): DialItem => ({
-  id: 'wrap',
-  label: 'Wrap',
-  value: wrap === 'jump' ? 'Above and below' : 'Beside',
-  options: [
-    { id: 'beside', label: 'Beside', checked: layer === 'text' && wrap !== 'jump' },
-    { id: 'jump', label: 'Above and below', checked: layer === 'text' && wrap === 'jump' },
-  ],
-});
+/** Text follows an outline on fixed pages only. On the scrolling page it is shown as Beside. */
+function wrapItem({ wrap, layer, page }: Picture, hasOutline: boolean): DialItem {
+  // On a fixed page, a picture has text beside it only once it has a place
+  const shown = hasOutline ? (page === null ? 'jump' : wrap) : wrap === 'outline' ? 'box' : wrap;
+  const option = (id: string, label: string, name: Picture['wrap']): DialItem => ({ id, label, checked: layer === 'text' && shown === name });
+  return {
+    id: 'wrap',
+    label: 'Wrap',
+    value: { jump: 'Above and below', box: 'Beside', outline: 'Outline' }[shown],
+    options: [option('beside', 'Beside', 'box'), ...(hasOutline ? [option('outline', 'Outline', 'outline')] : []), option('jump', 'Above and below', 'jump')],
+  };
+}
 
 const LAYERS = { text: 'In text', over: 'In front', under: 'Behind' } as const;
 
@@ -130,7 +180,7 @@ function frameItem(picture: Picture): DialItem {
 
 export const SHAPE_CHOICES = SHAPES.map((id) => ({ id, label: capital(id) }));
 
-export function pictureMenu({ picture }: PictureChoice): DialMenu {
+export function pictureMenu({ picture, paper }: PictureChoice): DialMenu {
   const { shape } = picture;
   if (shape) {
     const kinds = SHAPE_CHOICES.map((choice) => ({ ...choice, checked: choice.id === shape }));
@@ -139,7 +189,7 @@ export function pictureMenu({ picture }: PictureChoice): DialMenu {
       hub: 'Shape',
       items: [
         fillItem(picture),
-        wrapItem(picture),
+        wrapItem(picture, paper !== undefined),
         layerItem(picture),
         frameItem(picture),
         { id: 'shape', label: 'Shape', value: capital(shape), options: [...kinds, { id: 'remove', label: 'Remove' }, { id: 'describe', label: 'Describe' }] },
@@ -151,7 +201,7 @@ export function pictureMenu({ picture }: PictureChoice): DialMenu {
     hub: 'Picture',
     items: [
       fitItem(picture),
-      wrapItem(picture),
+      wrapItem(picture, paper !== undefined),
       layerItem(picture),
       fillItem(picture),
       frameItem(picture),
@@ -187,7 +237,9 @@ export function pickPicture(choice: PictureChoice, item: string, option: string)
     case 'fit/move':
       return { command: 'inside' };
     case 'wrap/beside':
-      return patch({ ...NO_LAYER, ...besidePatch(choice), wrap: 'box' });
+      return onPaper(choice) ? paperWrap(choice, 'box') : patch({ ...NO_LAYER, ...besidePatch(choice), wrap: 'box' });
+    case 'wrap/outline':
+      return onPaper(choice) ? paperWrap(choice, 'outline') : patch({ ...NO_LAYER, ...besidePatch(choice), wrap: 'outline' });
     case 'wrap/jump':
       return patch({ ...NO_LAYER, wrap: null });
     case 'layer/text':
@@ -246,11 +298,16 @@ function reshape(choice: PictureChoice, shape: ShapeName): string {
   return patchPictureLine(line, patch, { url: shapeUrl(shape), ...(hasOwnName ? {} : { alt: capital(shape) }) });
 }
 
-/** The line for a new shape in the middle of a text column. */
-export function newShape(shape: ShapeName, grid: Grid): string {
+/** Where a new shape goes: in the middle of a text column or of a page. */
+export function shapePlace(shape: ShapeName, grid: Grid): Place {
   const places = { box: { col: 2, span: 4, rows: 6 }, circle: { col: 3, span: 2, rows: 4 }, line: { col: 1, span: 6, rows: 2 } };
   const place = { ...places[shape], down: 0 };
   if (shape === 'circle') place.rows = round(rectFor(place, grid).width / ROW, 2);
+  return place;
+}
+
+/** The line for a new shape. */
+export function newShape(shape: ShapeName, grid: Grid, place = shapePlace(shape, grid)): string {
   const fill = shape === 'line' ? null : 'sand';
   return patchPictureLine(`![${capital(shape)}](${shapeUrl(shape)})`, { ...placePatch(place), fill });
 }
@@ -305,6 +362,7 @@ export interface PageLook {
   columns: string;
   guides: string;
   fills: string[]; // Layers behind everything, bottom first
+  fixed: boolean; // Pages of one size instead of one that scrolls
 }
 
 export function readPage(raw: string): PageLook {
@@ -313,7 +371,7 @@ export function readPage(raw: string): PageLook {
     const value = attrs.get(key);
     return choices.find(({ id }) => id === value)?.id ?? fallback;
   };
-  return { columns: known(COLUMN_CHOICES, 'columns', '1'), guides: known(GUIDE_CHOICES, 'guides', 'off'), fills: attrList(raw, 'fill') };
+  return { columns: known(COLUMN_CHOICES, 'columns', '1'), guides: known(GUIDE_CHOICES, 'guides', 'off'), fills: attrList(raw, 'fill'), fixed: attrs.has('fixed') };
 }
 
 export function pageMenu(page: PageLook): DialMenu {
@@ -336,10 +394,11 @@ export function pageMenu(page: PageLook): DialMenu {
   };
 }
 
-export function pickPage(item: string, option: string): DialResult {
+/** Columns and fills belong to a section, the rest to the whole note. */
+export function pickPage(item: string, option: string, section = 0): DialResult {
   if (item === 'picture') return { command: 'add-picture' };
   if (item === 'shape') return { command: `add-${option as ShapeName}` };
   if (item === 'fill') return { command: 'fill' };
   const isDefault = option === '1' || option === 'off';
-  return { ops: [{ type: 'pageAttrs', section: 0, patch: { [item]: isDefault ? null : option } }] };
+  return { ops: [{ type: 'pageAttrs', section: item === 'columns' ? section : 0, patch: { [item]: isDefault ? null : option } }] };
 }

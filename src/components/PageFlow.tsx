@@ -4,7 +4,7 @@ import React from 'react';
 import { StyleName, parseTextLine } from '../utils/directives';
 import { getHeadingLevel } from '../utils/inlineMarkdown';
 import { readMask } from '../utils/markdownParser';
-import { Block } from '../utils/noteModel';
+import { Block, isEmptyText } from '../utils/noteModel';
 import { pictureLayout } from '../utils/pageGrid';
 import { readPicture } from '../utils/pictures';
 import { RippleSource, calculateRippleImpact } from '../utils/rippleMath';
@@ -30,14 +30,14 @@ interface PageFlowProps {
   palette: SolarPalette;
   backdropSrc: string | null | undefined;
   onTextChange: (id: string, text: string) => void;
-  onDone: (id: string) => void;
+  onDone: (id: string, isGoingOn: boolean) => void;
   onChoosePicture: (id: string) => void;
 }
 
 /** The drop cap belongs to the first body paragraph, not to a heading or a styled block above it. */
 export function hasDropCap(blocks: Block[], block: Block, look: ResolvedText): boolean {
   if (look.dropCap !== null) return look.dropCap;
-  const first = blocks.find((b) => b.kind === 'text' && !getHeadingLevel(b.text) && isBody(b));
+  const first = blocks.find((b) => b.kind === 'text' && !isEmptyText(b) && !getHeadingLevel(b.text) && isBody(b));
   return first?.id === block.id;
 }
 
@@ -46,7 +46,7 @@ const isBody = (block: Block) => styleOf(block) === 'body';
 const isHead = (block: Block) => ['headline', 'intro', 'byline'].includes(styleOf(block));
 
 /** Headline, byline and intro at the top run across all columns, with the pictures between them. */
-function headLength(blocks: Block[]): number {
+export function headLength(blocks: Block[]): number {
   let length = 0;
   for (let i = 0; i < blocks.length; i++) {
     if (blocks[i].kind === 'text' && !isHead(blocks[i])) break;

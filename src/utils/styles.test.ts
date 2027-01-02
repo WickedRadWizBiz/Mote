@@ -36,3 +36,17 @@ test('every ink is readable on every page color', () => {
     }
   }
 });
+
+test('fixed pages have their own sizes, and a note can still change them', () => {
+  const body = resolveText(styleSheet([], false, true), '');
+  assert.deepEqual([body.size, Math.round(body.size * body.lines)], [19, 24], 'on the lines of the page');
+  assert.ok(Math.abs(resolveText(styleSheet([], false, false), '').lines - 1.65) < 0.001);
+  assert.equal(resolveText(styleSheet([{ style: 'body', attrs: 'size:16' }], false, true), '').size, 16);
+});
+
+test('text in columns is not justified, unless the note or the paragraph says so', () => {
+  const aligned = (attrsLine: string, isLoose: boolean, attrs = 'size:17') => resolveText(styleSheet([{ style: 'body', attrs }], isLoose, true), attrsLine).align;
+  assert.deepEqual([aligned('', false), aligned('', true)], ['justify', 'left']);
+  assert.equal(aligned('/text body, align:justify\n', true), 'justify');
+  assert.equal(aligned('', true, 'align:justify'), 'justify');
+});

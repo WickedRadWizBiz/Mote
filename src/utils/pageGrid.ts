@@ -23,7 +23,8 @@ export interface Rect {
   height: number;
 }
 
-export type Place = Pick<Picture, 'col' | 'span' | 'down'> & { rows: number };
+/** On a fixed page, page and row say where it is instead of down. */
+export type Place = Pick<Picture, 'col' | 'span' | 'down'> & { rows: number; page?: number; row?: number };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const round2 = (value: number) => Math.round(value * 100) / 100;

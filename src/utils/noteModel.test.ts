@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { attrMap } from './attrs';
 import { SAMPLE_DOCUMENTS } from '../data/sampleDocuments';
 import { getDocumentTitle, parseMoteMarkdown } from './markdownParser';
-import { Note, NoteOp, applyOp, freePlace, joinNote, pageAttrs, parseNote, settleNote } from './noteModel';
+import { Note, NoteOp, applyOp, blockSource, freePlace, joinNote, pageAttrs, parseNote, sectionOf, sectionsOf, settleNote } from './noteModel';
+import { parseRich, plainText } from './richText';
 
 const EXAMPLE = `# The quiet of stone
 /style body size:19, lines:1.65
@@ -215,4 +216,130 @@ test('large words change, move past whole paragraphs, and go', () => {
   assert.equal(joinNote(step(-1)), joinNote(moved));
   assert.ok(!joinNote(applyOp(moved, { type: 'removeMask', ref: moved.blocks[0].id })).includes('SEA'));
   assert.equal(parseMoteMarkdown('/clip A :: B').clippedSections[0].text, 'A :: B');
+});
+
+const PAGES = '# T\n/page fixed, columns:2\n\nOne.\n\n![a :: page:1, col:1, span:3, row:4, rows:6](u)\n\nTwo.\n\n/page columns:1, fill:sand\n\nThree.\n\n![b](v)\n';
+const sectionTexts = (raw: string) => sectionsOf(parseNote(raw)).map(({ attrs, blocks }) => [attrs, ...blocks.map((b) => b.text)]);
+
+test('each /page line after the first starts a section with its own look', () => {
+  assert.deepEqual(sectionTexts(PAGES), [
+    ['fixed, columns:2', 'One.', '![a :: page:1, col:1, span:3, row:4, rows:6](u)', 'Two.'],
+    ['columns:1, fill:sand', 'Three.', '![b](v)'],
+  ]);
+  assert.deepEqual(sectionTexts('One.'), [['', 'One.']]);
+  assert.deepEqual(sectionTexts('One.\n/page columns:1\nTwo.\n/page columns:2\n'), [['columns:1', 'One.', 'Two.'], ['columns:2']]);
+  const note = parseNote(PAGES);
+  assert.deepEqual(note.blocks.map(({ id }) => sectionOf(note, id)), [0, 0, 0, 1, 1]);
+  assert.equal(joinNote(note), PAGES);
+});
+
+test('fixed pages can be turned on and off without a trace', () => {
+  const set = (raw: string, fixed: boolean) => joinNote(applyOp(parseNote(raw), { type: 'pageAttrs', section: 0, patch: { fixed: fixed || null } }));
+  for (const raw of ['# T\n\nOne.', 'One.', '# T\n/page columns:2\n\nOne.', '# T\n/page columns:2\n\nOne.\n\n/page columns:1\n\nTwo.\n']) {
+    assert.match(set(raw, true), /\/page (columns:2, )?fixed/);
+    assert.equal(set(set(raw, true), false), raw);
+  }
+  // The first of several lines has to stay, or the second one would become the first
+  assert.equal(set('/page fixed\nOne.\n\n/page columns:2\n\nTwo.', false), '/page columns:1\nOne.\n\n/page columns:2\n\nTwo.');
+});
+
+test('a page is added after its section, and joined to the one before', () => {
+  const note = parseNote(PAGES);
+  const added = applyOp(note, { type: 'addSection', after: 0, attrs: 'columns:2' });
+  assert.deepEqual(sectionTexts(joinNote(added)).map((section) => section.length - 1), [3, 0, 2]);
+  assert.deepEqual(ids(added), ids(note));
+  assert.equal(joinNote(applyOp(added, { type: 'joinSection', section: 1 })), PAGES);
+  const joined = applyOp(note, { type: 'joinSection', section: 1 });
+  assert.equal(sectionsOf(joined).length, 1);
+  assert.deepEqual(ids(joined), ids(note));
+  assert.equal(applyOp(note, { type: 'joinSection', section: 0 }), note);
+  assert.equal(joinNote(applyOp(parseNote('/page fixed\nOne.'), { type: 'addSection', after: 0, attrs: 'columns:1' })), '/page fixed\nOne.\n\n/page columns:1\n');
+});
+
+test('blocks go to the end of a section', () => {
+  const note = parseNote(PAGES);
+  const wrote = applyOp(note, { type: 'insert', beforeId: null, section: 0, source: 'New.' });
+  assert.deepEqual(sectionTexts(joinNote(wrote))[0].slice(-2), ['Two.', 'New.']);
+  const [, picture] = ids(note);
+  const moved = applyOp(note, { type: 'move', id: picture, beforeId: null, section: 1 });
+  assert.match(sectionTexts(joinNote(moved))[1].at(-1)!, /^!\[a/);
+  assert.equal(moved.blocks.at(-1)!.id, picture);
+  const back = applyOp(moved, { type: 'move', id: picture, beforeId: null, section: 0 });
+  assert.deepEqual(sectionTexts(joinNote(back)).map((section) => section.length - 1), [3, 2]);
+});
+
+/** Enter at a visible character of a block, which returns the note and the new block. */
+const enter = (note: Note, index: number, at: number) => {
+  const next = applyOp(note, { type: 'split', id: note.blocks[index].id, at });
+  return { next, added: next.blocks[index + 1] };
+};
+
+test('Enter starts the next paragraph, and an empty one leaves nothing behind', () => {
+  const raw = '# T\n\nOne stone.\n\nTwo.\n';
+  const note = parseNote(raw);
+  const { next, added } = enter(note, 0, 10);
+  assert.deepEqual([next.blocks.length, added.text, next.blocks[0].id], [3, '', note.blocks[0].id]);
+  // Leaving the first paragraph may not take the empty one away
+  assert.equal(settleNote(next, next.blocks[0].id), next);
+  assert.equal(joinNote(settleNote(next, added.id)), raw);
+  const written = applyOp(next, { type: 'text', id: added.id, text: 'New.' });
+  assert.equal(joinNote(settleNote(written, added.id)), '# T\n\nOne stone.\n\nNew.\n\nTwo.\n');
+  const last = enter(note, 1, 4);
+  assert.equal(joinNote(settleNote(last.next, last.added.id)), raw, 'also at the end of the note');
+});
+
+test('Enter inside a paragraph keeps its look and its formatting', () => {
+  const note = parseNote('/text intro, dropcap, color:rust\nA **bold word** here.\n\n/text headline\nThe quiet stone\n\n## Marble and lime');
+  const intro = enter(note, 0, 7);
+  assert.equal(intro.added.attrsLine, '/text intro, color:rust\n');
+  assert.deepEqual([intro.next.blocks[0].text, intro.added.text], ['A **bold** ', '**word** here.']);
+  assert.equal(enter(note, 1, 9).added.attrsLine, '', 'a headline is followed by plain text');
+  assert.equal(enter(note, 2, 7).added.text, 'and lime');
+  const joined = applyOp(intro.next, { type: 'joinText', id: intro.added.id });
+  assert.deepEqual([joined.blocks.length, getDocumentTitle(joined.blocks[0].text)], [3, getDocumentTitle('A **bold** **word** here.')]);
+});
+
+test('a paragraph is only joined to text right before it', () => {
+  const note = parseNote('/page fixed\n\nOne.\n\n![a](u)\n\nTwo.\n\n/page columns:2\n\nThree.');
+  for (const { id } of note.blocks) assert.equal(applyOp(note, { type: 'joinText', id }), note);
+  const spaced = parseNote('One  \n\ntwo.\n\n\nThree.');
+  assert.equal(joinNote(applyOp(spaced, { type: 'joinText', id: spaced.blocks[1].id })), 'One  two.\n\n\nThree.');
+  const plain = parseNote('One.\n\nTwo.\n\nThree.');
+  assert.equal(joinNote(applyOp(plain, { type: 'joinText', id: plain.blocks[1].id })), 'One.Two.\n\nThree.');
+});
+
+test('Enter at the start of a paragraph puts an empty one above it', () => {
+  const raw = '# T\n\n/text intro, dropcap, color:rust\nOne *stone*.\n\nTwo.';
+  const note = parseNote(raw);
+  const { next } = enter(note, 0, 0);
+  const [above, text] = next.blocks;
+  assert.deepEqual([next.blocks.length, above.text, above.attrsLine, text], [3, '', '/text intro, color:rust\n', note.blocks[0]]);
+  assert.equal(joinNote(settleNote(next, text.id, false)), raw, 'nothing is left of it');
+  assert.equal(settleNote(next, text.id, true), next, 'it stays while something is typed');
+  assert.equal(joinNote(applyOp(next, { type: 'joinText', id: text.id })), raw, 'Backspace takes it away');
+  const written = applyOp(next, { type: 'text', id: above.id, text: 'New.' });
+  assert.equal(joinNote(settleNote(written, above.id, false)), '# T\n\n/text intro, color:rust\nNew.\n\n/text intro, dropcap, color:rust\nOne *stone*.\n\nTwo.');
+});
+
+test('the look of a paragraph without text is never written', () => {
+  const { next, added } = enter(parseNote('/text intro\nOne.\n\nTwo.'), 0, 4);
+  assert.equal(added.attrsLine, '/text intro\n');
+  assert.equal(joinNote(next).match(/\/text/g)?.length, 1);
+  assert.deepEqual(parseNote(joinNote(next)).blocks.map((b) => blockSource(b)), ['/text intro\nOne.', 'Two.']);
+  assert.match(joinNote(applyOp(next, { type: 'text', id: added.id, text: 'New.' })), /One\.\n\n\/text intro\nNew\.\n\nTwo/);
+});
+
+test('Enter and Backspace anywhere in formatted text give it back, also when the note is read in between', () => {
+  const texts = ['Some *slanted words*', 'a **bold *both* b**old [red **leaf** x :: color:rust] end', '***x y***z', '__one__ _two three_'];
+  const letters = (text: string) => parseRich(text).flatMap(({ text, bold, italic, attrs }) => [...text].filter((c) => c.trim()).map((c) => [c, bold, italic, attrs].join()));
+  for (const text of texts) {
+    for (let at = 1; at < plainText(text).length; at++) {
+      const { next } = enter(parseNote(text), 0, at);
+      const read = parseNote(joinNote(next));
+      const joined = applyOp(read, { type: 'joinText', id: read.blocks[1].id });
+      assert.deepEqual([joined.blocks.length, letters(joined.blocks[0].text)], [1, letters(text)], `${text} @${at}: ${joined.blocks[0].text}`);
+    }
+  }
+  const { next, added } = enter(parseNote(texts[0]), 0, 8);
+  assert.equal(joinNote(applyOp(next, { type: 'joinText', id: added.id })), texts[0]);
 });

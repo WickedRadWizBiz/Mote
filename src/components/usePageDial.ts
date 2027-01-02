@@ -19,11 +19,12 @@ export type DialTarget = Opened & PageTarget;
 
 interface PageDialOptions {
   editor: NoteEditor;
-  sheet: StyleSheet;
-  savedSheet: StyleSheet; // Without a change that is still being made
-  page: PageLook;
+  sheetOf: (id: string) => StyleSheet; // For a block
+  savedSheetOf: (id: string) => StyleSheet; // Without a change that is still being made
+  pageOf: (section: number) => PageLook;
   content: RefObject<HTMLElement | null>;
   onCommand: (command: DialCommand, target: DialTarget) => void;
+  onNotice: (text: string) => void;
 }
 
 export interface PageDial {
@@ -40,15 +41,17 @@ export interface PageDial {
 }
 
 /** Connects the dial to the note: what it is open for, what it offers and what a choice changes. */
-export function usePageDial({ editor, sheet, savedSheet, page, content, onCommand }: PageDialOptions): PageDial {
+export function usePageDial({ editor, sheetOf, savedSheetOf, pageOf, content, onCommand, onNotice }: PageDialOptions): PageDial {
   const [target, setTarget] = useState<DialTarget | null>(null);
 
-  const savedText = () => (target?.kind === 'text' ? textChoiceOf(editor.note, savedSheet, target) : null);
+  const section = target?.kind === 'page' ? (target.spot?.section ?? 0) : 0;
+
+  const savedText = () => (target?.kind === 'text' ? textChoiceOf(editor.note, savedSheetOf(target.id), target) : null);
 
   const menuNow = (): DialMenu | null => {
-    if (target?.kind === 'page') return pageMenu(page);
+    if (target?.kind === 'page') return pageMenu(pageOf(section));
     if (target?.kind === 'text') {
-      const choice = textChoiceOf(editor.shown, sheet, target);
+      const choice = textChoiceOf(editor.shown, sheetOf(target.id), target);
       return choice && textMenu(choice);
     }
     if (target?.kind === 'mask') {
@@ -61,7 +64,7 @@ export function usePageDial({ editor, sheet, savedSheet, page, content, onComman
   const menu = menuNow();
 
   const resultOf = (item: string, option: string): DialResult => {
-    if (target?.kind === 'page') return pickPage(item, option);
+    if (target?.kind === 'page') return pickPage(item, option, section);
     if (target?.kind === 'mask') return pickMask(target.ref, item, option);
     if (target?.kind === 'picture') {
       const choice = pictureChoiceOf(editor.note, content.current, target.id);
@@ -81,8 +84,9 @@ export function usePageDial({ editor, sheet, savedSheet, page, content, onComman
   };
 
   const pick: PageDial['pick'] = (item, option = '') => {
-    const { ops, command } = resultOf(item, option);
+    const { ops, command, notice } = resultOf(item, option);
     if (ops) editor.apply(ops, `dial/${item}/${option}`);
+    if (notice) onNotice(notice);
     if (command === 'widen' || command === 'narrow') {
       changeScope(command === 'widen');
       return 'stays';

@@ -7,6 +7,8 @@ const HINTS = {
   word: 'Triple tap to select the sentence',
   sentence: 'Triple tap again to select the paragraph',
   inside: 'Drag to move the picture, corners to zoom',
+  swipe: 'Swipe to turn the page',
+  edge: 'Drag it to the side of the screen for another page',
 } as const;
 export type HintName = keyof typeof HINTS;
 

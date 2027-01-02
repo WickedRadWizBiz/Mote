@@ -238,12 +238,12 @@ export function splitProseSource(rawText: string, proseLineNumbers: number[]): P
   const isProse = new Set(proseLineNumbers);
 
   // Group prose lines into paragraphs, separated by empty lines. Heading, picture and mask lines stand
-  // alone, and a /text line ends the paragraph above it.
+  // alone, and a /text or /page line ends the paragraph above it.
   const groups: number[][] = [];
   let group: number[] = [];
   for (const n of proseLineNumbers) {
     const standsAlone = getHeadingLevel(lines[n]) > 0 || parsePictureLine(lines[n]) !== null || parseMaskLine(lines[n]) !== null;
-    if (group.length > 0 && lines.slice(group[group.length - 1] + 1, n).some(isTextLine)) {
+    if (group.length > 0 && lines.slice(group[group.length - 1] + 1, n).some((line) => isTextLine(line) || isPageLine(line))) {
       groups.push(group);
       group = [];
     }

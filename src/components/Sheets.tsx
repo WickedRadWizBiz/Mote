@@ -1,9 +1,9 @@
-/** The sheets that the bottom bar and the dial open: Add, Pages and the picture chooser. */
+/** The sheets that the bottom bar and the dial open: Add and the picture chooser. */
 
 import React, { useRef, useState } from 'react';
-import { COLUMN_CHOICES, GUIDE_CHOICES, PageLook, SHAPE_CHOICES } from '../utils/pictureMenus';
+import { SHAPE_CHOICES } from '../utils/pictureMenus';
 import { ShapeName } from '../utils/pictures';
-import { BottomSheet, SheetChoices, SheetField, SheetRow } from './BottomSheet';
+import { BottomSheet, SheetField, SheetRow } from './BottomSheet';
 
 interface PictureSheetProps {
   title: string;
@@ -45,6 +45,7 @@ export const PictureSheet: React.FC<PictureSheetProps> = ({ title, startsWithAdd
 interface AddSheetProps {
   canShowTitle: boolean;
   onPicture: () => void;
+  onPage: (() => void) | null; // On fixed pages only
   onText: () => void;
   onShape: (shape: ShapeName) => void;
   onMask: (type: 'clip' | 'punch', words: string) => void;
@@ -52,7 +53,7 @@ interface AddSheetProps {
   onClose: () => void;
 }
 
-export const AddSheet: React.FC<AddSheetProps> = ({ canShowTitle, onPicture, onText, onShape, onMask, onShowTitle, onClose }) => {
+export const AddSheet: React.FC<AddSheetProps> = ({ canShowTitle, onPicture, onPage, onText, onShape, onMask, onShowTitle, onClose }) => {
   const [isShape, setIsShape] = useState(false);
   const [mask, setMask] = useState<'clip' | 'punch' | null>(null);
   const title = mask === 'clip' ? 'Photo text' : mask === 'punch' ? 'Cut-out text' : isShape ? 'Shape' : 'Add';
@@ -80,6 +81,7 @@ export const AddSheet: React.FC<AddSheetProps> = ({ canShowTitle, onPicture, onT
         <>
           <SheetRow label="Picture" onClick={onPicture} />
           <SheetRow label="Text" onClick={onText} />
+          {onPage && <SheetRow label="Page" onClick={onPage} />}
           <SheetRow label="Shape" onClick={() => setIsShape(true)} />
           <SheetRow label="Photo text" hint="Large words filled with a photo" onClick={() => setMask('clip')} />
           <SheetRow label="Cut-out text" hint="Large words cut from a card" onClick={() => setMask('punch')} />
@@ -89,16 +91,3 @@ export const AddSheet: React.FC<AddSheetProps> = ({ canShowTitle, onPicture, onT
     </BottomSheet>
   );
 };
-
-interface PagesSheetProps {
-  page: PageLook;
-  onChange: (key: 'columns' | 'guides', value: string) => void;
-  onClose: () => void;
-}
-
-export const PagesSheet: React.FC<PagesSheetProps> = ({ page, onChange, onClose }) => (
-  <BottomSheet title="Pages" onClose={onClose}>
-    <SheetChoices label="Columns" choices={COLUMN_CHOICES} value={page.columns} onChange={(id) => onChange('columns', id)} />
-    <SheetChoices label="Grid lines" choices={GUIDE_CHOICES} value={page.guides} onChange={(id) => onChange('guides', id)} />
-  </BottomSheet>
-);

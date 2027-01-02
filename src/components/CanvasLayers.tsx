@@ -144,18 +144,19 @@ export const MaskedText: React.FC<MaskedTextProps> = ({ id, isBlock, clip, backd
       aria-label={`${MASK_NAMES[clip.mode]}: ${clip.text}`}
       tabIndex={0}
       className="mote-mask my-8 text-center relative group outline-none"
+      style={{ '--mask-letters': Math.max(...clip.text.split(/\s+/).map((word) => word.length)) } as React.CSSProperties}
       onPointerDown={handlePanStart}
       onPointerMove={handlePanMove}
       onPointerUp={handlePanEnd}
       onPointerCancel={handlePanEnd}
     >
-      <div className="text-[10px] font-mono tracking-widest uppercase opacity-40 mb-1 select-none">
+      <div className="mask-note text-[10px] font-mono tracking-widest uppercase opacity-40 mb-1 select-none">
         {clip.mode === 'clip' ? canPan ? 'Live /clip (drag to pan texture inside glyphs)' : 'Live /clip' : 'Live /punch (stencil knockout window)'}
       </div>
 
       {clip.mode === 'clip' ? (
         <div
-          className="text-5xl sm:text-7xl font-serif font-black tracking-widest uppercase inline-block cursor-grab active:cursor-grabbing transition-transform duration-75 select-text"
+          className="mask-words text-5xl sm:text-7xl font-serif font-black tracking-widest uppercase inline-block cursor-grab active:cursor-grabbing transition-transform duration-75 select-text"
           style={{
             ...(fills.length > 0 ? letterFill(fills) : { backgroundImage: `url(${backdropSrc || PAGE_PHOTO})` }),
             ...(canPan ? { backgroundPosition: `${pan.x}% ${pan.y}%` } : {}),
@@ -171,7 +172,7 @@ export const MaskedText: React.FC<MaskedTextProps> = ({ id, isBlock, clip, backd
         </div>
       ) : (
         <div
-          className="relative inline-block px-10 py-6 rounded-xl border border-black/10 shadow-lg overflow-hidden select-text"
+          className="mask-card relative inline-block px-10 py-6 rounded-xl border border-black/10 shadow-lg overflow-hidden select-text"
           style={{
             background: palette.mode === 'night' ? '#181E29' : '#EDE2D4',
           }}
@@ -180,7 +181,7 @@ export const MaskedText: React.FC<MaskedTextProps> = ({ id, isBlock, clip, backd
             <span key={i} className="fill-layer" style={boxFill(value)} />
           ))}
           <div
-            className="relative text-4xl sm:text-6xl font-serif font-extrabold tracking-widest uppercase"
+            className="mask-words relative text-4xl sm:text-6xl font-serif font-extrabold tracking-widest uppercase"
             style={{
               color: palette.canvasBg,
               mixBlendMode: 'difference',
@@ -195,7 +196,7 @@ export const MaskedText: React.FC<MaskedTextProps> = ({ id, isBlock, clip, backd
 };
 
 /** Z +1: the monogram, and stamps floating above the prose. */
-export const OverlayLayer: React.FC<LayerProps> = ({ parsedDoc, palette, photos }) => (
+export const OverlayLayer: React.FC<LayerProps & { hasStamp?: boolean }> = ({ parsedDoc, palette, photos, hasStamp = true }) => (
   <div
     className={LAYER}
     style={{
@@ -203,14 +204,16 @@ export const OverlayLayer: React.FC<LayerProps> = ({ parsedDoc, palette, photos 
       opacity: 0.65,
     }}
   >
-    <div className="absolute top-12 right-12 opacity-40 hover:opacity-90 transition-opacity">
-      <div
-        className="w-16 h-16 rounded-full border border-current flex items-center justify-center font-serif text-xs italic tracking-widest select-none rotate-12"
-        style={{ color: palette.accentColor }}
-      >
-        MOTE · 1.0
+    {hasStamp && (
+      <div className="absolute top-12 right-12 opacity-40 hover:opacity-90 transition-opacity">
+        <div
+          className="w-16 h-16 rounded-full border border-current flex items-center justify-center font-serif text-xs italic tracking-widest select-none rotate-12"
+          style={{ color: palette.accentColor }}
+        >
+          MOTE · 1.0
+        </div>
       </div>
-    </div>
+    )}
 
     {parsedDoc.overlayAssets.map((asset, i) => (
       <div

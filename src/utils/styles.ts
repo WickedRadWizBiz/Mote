@@ -50,6 +50,16 @@ const DEFAULTS: StyleSheet = {
   byline: { size: 15, weight: 500, lines: 1.5, letters: 0.03, words: 0, align: 'left', color: 'muted', fills: [] },
 };
 
+/** On fixed pages the type is set like a magazine: body lines stand on the 24px rows of the page. */
+const PAGE_DEFAULTS: StyleSheet = {
+  headline: { ...DEFAULTS.headline, lines: 1.05 },
+  intro: { ...DEFAULTS.intro, size: 21, lines: 1.35 },
+  body: { ...DEFAULTS.body, size: 19, lines: 24 / 19, letters: 0 },
+  quote: { ...DEFAULTS.quote, size: 27, lines: 1.2 },
+  caption: { ...DEFAULTS.caption, size: 14, lines: 1.3 },
+  byline: { ...DEFAULTS.byline, size: 14 },
+};
+
 const ALIGNS: readonly string[] = ['left', 'center', 'right', 'justify'];
 
 export function clampLook(key: NumberKey, value: number): number {
@@ -75,9 +85,10 @@ export function readLook(raw: string): Partial<TextLook> {
   return look;
 }
 
-/** The styles of a note. In narrow lines body text is not justified, unless the note says so. */
-export function styleSheet(styleLines: StyleLine[], isLoose = false): StyleSheet {
-  const sheet = { ...DEFAULTS, body: { ...DEFAULTS.body, align: isLoose ? 'left' : DEFAULTS.body.align } } as StyleSheet;
+/** The styles of a note. In columns and beside pictures body text is not justified, unless the note says so. */
+export function styleSheet(styleLines: StyleLine[], isLoose = false, isFixed = false): StyleSheet {
+  const defaults = isFixed ? PAGE_DEFAULTS : DEFAULTS;
+  const sheet = { ...defaults, body: { ...defaults.body, align: isLoose ? 'left' : defaults.body.align } } as StyleSheet;
   for (const { style, attrs } of styleLines) sheet[style] = { ...sheet[style], ...readLook(attrs) };
   return sheet;
 }
