@@ -5,7 +5,7 @@
  * document management, and publishing export into a clean editorial bar.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AtmosphericMode, SolarPalette, getSolarPhase } from '../utils/solarMath';
 import { DocumentData } from '../data/sampleDocuments';
 import { MeditationMode } from './MeditationOverlay';
@@ -27,6 +27,7 @@ interface TopBarProps {
   currentDocId: string;
   onSelectDoc: (id: string) => void;
   onNewDoc: () => void;
+  onDeleteDoc: (id: string) => void;
   isMobileFrame: boolean;
   onToggleMobileFrame: () => void;
   onExport: (format: 'markdown' | 'txt' | 'print') => void;
@@ -47,6 +48,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   currentDocId,
   onSelectDoc,
   onNewDoc,
+  onDeleteDoc,
   isMobileFrame,
   onToggleMobileFrame,
   onExport,
@@ -55,7 +57,18 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showSolarSlider, setShowSolarSlider] = useState(false);
 
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+
   const solarPhase = getSolarPhase(solarAngle);
+
+  useEffect(() => {
+    if (!pendingDeleteId) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPendingDeleteId(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [pendingDeleteId]);
 
   return (
     <header
@@ -180,7 +193,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="relative">
           <button
             type="button"
-            onClick={() => setIsMenuOpen(!isMenuOpen)}
+            onClick={() => {
+              setIsMenuOpen(!isMenuOpen);
+              setPendingDeleteId(null);
+            }}
             aria-label="Open document manager and export menu"
             aria-expanded={isMenuOpen}
             className="px-2 py-1 rounded bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 uppercase cursor-pointer text-[10px] sm:text-[11px]"
@@ -201,23 +217,65 @@ export const TopBar: React.FC<TopBarProps> = ({
                 Documents
               </div>
               <div className="space-y-1 mb-2">
-                {documents.map((doc) => (
-                  <button
-                    key={doc.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectDoc(doc.id);
-                      setIsMenuOpen(false);
-                    }}
-                    className={`w-full text-left px-2 py-1 rounded text-xs truncate transition-colors cursor-pointer ${
-                      doc.id === currentDocId
-                        ? 'bg-amber-500/20 font-semibold text-amber-800 dark:text-amber-200'
-                        : 'hover:bg-black/5 dark:hover:bg-white/5'
-                    }`}
-                  >
-                    {doc.title || 'Untitled'}
-                  </button>
-                ))}
+                {documents.map((doc) => {
+                  const title = doc.title || 'Untitled';
+
+                  if (doc.id === pendingDeleteId) {
+                    return (
+                      <div key={doc.id} className="px-2 py-1 rounded text-xs bg-red-500/10">
+                        <p className="break-words mb-1">Delete “{title}”? This can't be undone.</p>
+                        <div className="flex justify-end space-x-1">
+                          <button
+                            type="button"
+                            autoFocus
+                            onClick={() => setPendingDeleteId(null)}
+                            className="px-2 py-0.5 rounded bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDeleteDoc(doc.id);
+                              setPendingDeleteId(null);
+                            }}
+                            className="px-2 py-0.5 rounded bg-red-600/20 hover:bg-red-600/30 font-semibold cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div key={doc.id} className="flex items-center space-x-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectDoc(doc.id);
+                          setIsMenuOpen(false);
+                          setPendingDeleteId(null);
+                        }}
+                        className={`flex-1 min-w-0 text-left px-2 py-1 rounded text-xs truncate transition-colors cursor-pointer ${
+                          doc.id === currentDocId
+                            ? 'bg-amber-500/20 font-semibold text-amber-800 dark:text-amber-200'
+                            : 'hover:bg-black/5 dark:hover:bg-white/5'
+                        }`}
+                      >
+                        {title}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingDeleteId(doc.id)}
+                        aria-label={`Delete ${title}`}
+                        className="shrink-0 px-3 py-2 rounded text-xs opacity-60 hover:opacity-100 hover:bg-red-600/15 transition-colors cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
 
               <button

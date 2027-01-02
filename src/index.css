@@ -34,3 +34,27 @@ body, [contenteditable="true"], textarea, p {
   background-color: rgba(226, 184, 135, 0.25);
   border-radius: 4px;
 }
+
+/* Markdown formatting in prose. The marks themselves show only while their paragraph is edited. */
+.md-mark {
+  display: none;
+}
+
+[data-editing] > .md-mark,
+[data-editing] > .md-heading > .md-mark {
+  display: inline;
+  opacity: 0.35;
+  font-weight: 400;
+}
+
+.md-heading {
+  display: block;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.md-heading[aria-level="1"] { font-size: 2em; }
+.md-heading[aria-level="2"] { font-size: 1.6em; }
+.md-heading[aria-level="3"] { font-size: 1.3em; }
+.md-heading[aria-level="4"] { font-size: 1.15em; }

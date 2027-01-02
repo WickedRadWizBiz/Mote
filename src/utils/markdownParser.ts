@@ -4,6 +4,8 @@
  * and InDesign column layout threading.
  */
 
+import { getHeadingLevel, parseInline } from './inlineMarkdown';
+
 export type ZPlane = -1 | 0 | 0.5 | 1;
 
 export interface LayerAsset {
@@ -103,6 +105,17 @@ export function parseImageDirective(line: string): LayerAsset | null {
   };
 }
 
+const DEFAULT_TITLE = 'Untitled Mote';
+
+/**
+ * Title shown in the document list: the first `# ` heading without its bold markers.
+ */
+export function getDocumentTitle(raw: string): string {
+  return parseInline(parseMoteMarkdown(raw).title)
+    .map((segment) => segment.text)
+    .join('');
+}
+
 /**
  * Parses raw markdown document content and isolates Z-axis planes & directives.
  */
@@ -117,14 +130,14 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
 
   let activeScrim: ParsedDocument['activeScrim'] = 'none';
   let activeBlend: ParsedDocument['activeBlend'] = 'normal';
-  let title = 'Untitled Mote';
+  let title: string | null = null;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
 
     // Title detection
-    if (trimmed.startsWith('# ') && title === 'Untitled Mote') {
+    if (trimmed.startsWith('# ') && title === null) {
       title = trimmed.replace('# ', '').trim();
       continue;
     }
@@ -185,7 +198,7 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
   }
 
   return {
-    title,
+    title: title ?? DEFAULT_TITLE,
     proseMarkdown: cleanProseLines.join('\n'),
     proseLineNumbers,
     backdropAssets,
@@ -214,16 +227,18 @@ export function splitProseSource(rawText: string, proseLineNumbers: number[]): P
   const lines = rawText.split('\n');
   const isProse = new Set(proseLineNumbers);
 
-  // Group prose lines into paragraphs, separated by empty lines
+  // Group prose lines into paragraphs, separated by empty lines. A heading line stands alone.
   const groups: number[][] = [];
   let group: number[] = [];
   for (const n of proseLineNumbers) {
-    if (lines[n] !== '') {
+    const isHeading = getHeadingLevel(lines[n]) > 0;
+    if (lines[n] !== '' && !isHeading) {
       group.push(n);
-    } else if (group.length > 0) {
-      groups.push(group);
-      group = [];
+      continue;
     }
+    if (group.length > 0) groups.push(group);
+    group = [];
+    if (isHeading) groups.push([n]);
   }
   if (group.length > 0) groups.push(group);
 
