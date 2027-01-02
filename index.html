@@ -14,7 +14,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
   </head>
   <body class="overflow-hidden bg-[#FAF3EB] text-[#1E1B18] antialiased">
-    <div id="root"></div>
+    <!-- Black until the app mounts, so the opening starts from black -->
+    <div id="root"><div style="position:fixed;inset:0;background:#000"></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

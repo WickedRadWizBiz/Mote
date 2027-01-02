@@ -223,7 +223,7 @@ export const AtmosphericHUD: React.FC<AtmosphericHUDProps> = ({
                 }}
                 className="w-full text-left px-2 py-1 rounded text-xs opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
               >
-                Replay ". mote" Boot
+                Replay opening
               </button>
             </div>
           </div>
