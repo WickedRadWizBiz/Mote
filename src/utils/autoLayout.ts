@@ -59,7 +59,7 @@ export function chooseLook(note: Note, section: number): LayoutName | null {
   const texts = blocks.filter((block, i) => isText(block) && !isWaiting(block) && !isCaption(i));
 
   const [first] = texts;
-  const isFirstTitle = first !== undefined && (styleOf(first) === 'headline' || isHeading(first) || (isPlain(first) && isShort(first, HEADLINE_MAX) && !isQuoted(first) && !isMarkedUp(first) && !isByline(first)));
+  const isFirstTitle = first !== undefined && (styleOf(first) === 'headline' || isHeading(first) || (section === 0 && isPlain(first) && isShort(first, HEADLINE_MAX) && !isQuoted(first) && !isMarkedUp(first) && !isByline(first)));
   const hasTitle = isFirstTitle || (section === 0 && hiddenTitle(note) !== null);
   const rest = texts.slice(isFirstTitle ? 1 : 0).filter((block, i) => i > 0 || !isByline(block));
   const length = rest.reduce((sum, block) => sum + wordsOf(block).length, 0);
@@ -77,9 +77,13 @@ export function chooseLook(note: Note, section: number): LayoutName | null {
 export function autoArrange(from: Note, shapes: Shapes = {}): Note {
   let note = from;
   if (!note.blocks.some((block) => isPhoto(block) && isKept(block))) {
-    sectionsOf(note).forEach(({ attrs }, section) => {
-      if (attrMap(attrs).has('held')) note = applyOp(note, { type: 'pageAttrs', section, patch: { held: null } });
-    });
+    // Nothing is held anymore, and pages that were only kept apart for a picture go back to the others
+    for (let section = sectionsOf(note).length - 1; section >= 0; section--) {
+      const attrs = attrMap(sectionsOf(note)[section].attrs);
+      if (attrs.has('split') && !attrs.has('keep') && !attrs.has('look')) note = applyOp(note, { type: 'joinSection', section });
+      else if (attrs.has('held')) note = applyOp(note, { type: 'pageAttrs', section, patch: { held: null, split: null } });
+    }
+    note = parseNote(joinNote(note), note);
   }
   for (let at = 0; at < sectionsOf(note).length; at++) {
     // The pages before a quote go with it
@@ -111,11 +115,14 @@ export function keepChanges(note: Note, ops: NoteOp[]): NoteOp[] {
       return op.style ? [{ ...op, patch: { ...op.patch, keep: null } }] : [op];
     }
     if (!block || !isPhoto(block) || !PLACING.some((key) => key in op.patch)) return [op];
-    const section = sectionOf(note, op.id);
+    // A drag may take it to another page, and that is the one to hold
+    const move = ops.find((other) => other.type === 'move' && other.id === op.id);
+    const section = move?.type !== 'move' ? sectionOf(note, op.id) : (move.section ?? (move.beforeId ? sectionOf(note, move.beforeId) : sectionsOf(note).length - 1));
     const sections = sectionsOf(note);
+    const isAdded = (at: number) => isAddedPage(note, at, 'page') || isAddedPage(note, at, 'after');
     const held = [...new Set([section, layoutHead(note, section)])].flatMap((at): NoteOp[] => {
       const layout = layoutOf(sections[at].attrs);
-      return layout ? [{ type: 'pageAttrs', section: at, patch: { held: layout } }] : [];
+      return layout ? [{ type: 'pageAttrs', section: at, patch: { held: layout, ...(isAdded(at) ? { split: true } : {}) } }] : [];
     });
     return [...held, { ...op, patch: { ...op.patch, ...KEEP } }];
   });

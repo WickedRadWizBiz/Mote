@@ -138,3 +138,31 @@ test('notes that never arranged themselves get no notes about what is moved', ()
   const ops: NoteOp[] = [{ type: 'blockAttrs', id: idOf(note, '![A'), patch: PLACE }];
   assert.equal(keepChanges(note, ops), ops);
 });
+
+const ESSAY = `${AUTO}Three days\n\n${photo('A')}\n\nOne.\n\n${photo('B')}\n\nTwo.\n\n${photo('C')}\n\nThree.\n\n- And a list\n- Of things`;
+
+test('a picture dragged to the page of another stays with it, and both keep their places', () => {
+  const before = autoArrange(parseNote(ESSAY));
+  const id = idOf(before, '![C');
+  const moved = autoArrange(byHand(before, { type: 'blockAttrs', id, patch: PLACE }, { type: 'move', id, beforeId: null, section: 0 }));
+  const [first, second, ...more] = sectionsOf(moved);
+  assert.equal(more.length, 0);
+  assert.deepEqual(first.blocks.flatMap(({ kind, text }) => (kind === 'picture' ? [parsePictureLine(text)!.alt] : [])), ['A', 'C']);
+  assert.ok(second.blocks.some(({ text }) => text.includes('![B')));
+  assert.deepEqual(placeOf(moved, 'A'), placeOf(before, 'A'));
+  assert.deepEqual(placeOf(moved, 'C'), { page: 1, row: 9, col: 2, span: 3, rows: 8 });
+  assert.equal(joinNote(moved).match(/\/text headline/g)?.length, 1);
+  assert.equal(joinNote(autoArrange(moved)), joinNote(moved));
+});
+
+test('text below a moved picture never becomes a headline, and giving the picture back restores every page', () => {
+  const before = autoArrange(parseNote(ESSAY));
+  for (const name of ['A', 'B', 'C']) {
+    const id = idOf(before, `![${name}`);
+    const moved = autoArrange(byHand(before, { type: 'blockAttrs', id, patch: PLACE }));
+    assert.equal(joinNote(moved).match(/\/text headline/g)?.length, 1, name);
+    const back = autoArrange(byHand(moved, { type: 'blockAttrs', id, patch: { keep: null, page: null, row: null, col: null, span: null, rows: null, bleed: null } }));
+    for (const other of ['A', 'B', 'C']) assert.deepEqual(placeOf(back, other), placeOf(before, other), `${other} after ${name}`);
+    assert.equal(sectionsOf(back).length, 3);
+  }
+});

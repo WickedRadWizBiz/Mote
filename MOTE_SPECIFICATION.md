@@ -265,7 +265,7 @@ Space was never empty.
 | Pictures further down in longer text | Two-column story. A picture on a later page stays between its paragraphs |
 
 - **When**: After each change, as part of the same step to undo. Never while something is typed or held, or while a dial, sheet or panel is open. Putting the keyboard away ends typing. A note that is opened stays as it was left, and so does one after Undo.
-- **What a person arranges stays**: A picture that was moved, sized, turned or framed gets `keep`, and so does text that was made plain or whose drop cap was changed. The pages around it keep their look (`held:<layout>`) while the rest goes on arranging itself. Columns and fills that a person chose stay too (`keep` on the `/page` line). Zoom and crop inside a frame do not take a picture out of the layout.
+- **What a person arranges stays**: A picture that was moved, sized, turned or framed gets `keep`, and so does text that was made plain or whose drop cap was changed. The pages it stands on keep their look (`held:<layout>`, with `split` on a page that goes back to the others once the picture is given back) while the rest goes on arranging itself. Columns and fills that a person chose stay too (`keep` on the `/page` line). Zoom and crop inside a frame do not take a picture out of the layout.
 - **Giving back**: **Wrap → Arrange again** on the dial of such a picture, or **Effects → Clear** on text.
 - **Choosing a look**: A layout that is picked while it is on stays (`look:<layout>`) and is arranged anew with each change. **Auto** leaves the choice to the rules again.
 - **Turning it off** (`auto:off`) changes nothing on the page. What is moved from then on also has `keep`, for when it is turned on again.

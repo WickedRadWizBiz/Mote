@@ -386,8 +386,11 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
   const blocksOf = (i: number) => sectionsOf(note)[i]?.blocks ?? [];
   const texts = (i: number) => blocksOf(i).filter(isText);
   const photos = (i: number) => blocksOf(i).filter((block) => isPhoto(block) && !isKept(block));
-  /** A picture that the person placed has the part of the first one. */
-  const isTaken = (i: number) => blocksOf(i).some((block) => isPhoto(block) && isKept(block));
+  /** A picture that the person placed has the part of the first one, unless another comes before it. */
+  const isTaken = (i: number) => {
+    const first = blocksOf(i).find(isPhoto);
+    return first !== undefined && isKept(first);
+  };
   const leadPhoto = (i: number): [Block | undefined, Block[]] => (isTaken(i) ? [undefined, photos(i)] : [photos(i)[0], photos(i).slice(1)]);
   const sheet = () => styleSheet(parseMoteMarkdown(joinNote(note)).styleLines, false, true);
 
@@ -471,7 +474,7 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
       index = known();
     }
     const [first] = texts(i);
-    const isLine = first && (isHeading(first) || (canUseFirstLine && !(isAuto && isWaiting(first)) && isPlain(first) && isShort(first, HEADLINE_MAX) && !isQuoted(first) && !isMarkedUp(first) && !isByline(first)));
+    const isLine = first && (isHeading(first) || (canUseFirstLine && !(isAuto && (i > 0 || isWaiting(first))) && isPlain(first) && isShort(first, HEADLINE_MAX) && !isQuoted(first) && !isMarkedUp(first) && !isByline(first)));
     if (index < 0 && isLine) {
       style(first, 'headline');
       index = 0;

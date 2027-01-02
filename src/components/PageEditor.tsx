@@ -322,14 +322,17 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const isAwaited = own !== undefined && needsPicture(own.attrs, own.blocks);
     const beforeId = isAwaited ? (own.blocks[0]?.id ?? null) : isInText || isDropped ? freePlace(now, textAfter(contentRef.current, at.spot!)) : null;
     const known = new Set(now.blocks.map(({ id }) => id));
+    const isTypingNow = typedIn() !== null; // Then the pages wait until that is over
     const next = editor.change((old) => {
-      const arranged = autoArrange(sources.reduce((rest, source) => applyOp(rest, { type: 'insert', beforeId, source, section }), old), shapes);
+      const filled = sources.reduce((rest, source) => applyOp(rest, { type: 'insert', beforeId, source, section }), old);
+      if (isTypingNow) return filled;
+      const arranged = autoArrange(filled, shapes);
       const added = arranged.blocks.find(({ id }) => !known.has(id));
       setSelected(added && urls.length === 1 ? { id: added.id, isInside: false } : null);
       if (added) goal.current = { section: sectionOf(arranged, added.id), at: performance.now() };
       return arranged;
     });
-    auto.settle(joinNote(next));
+    if (!isTypingNow) auto.settle(joinNote(next));
   };
 
   const addPicture = async (at: InsertPlace, url: string, src: string) => {
