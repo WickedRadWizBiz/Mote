@@ -28,6 +28,8 @@ interface PagesSheetProps {
   onLayout: () => void;
   onPrint: () => void;
   onKeepDark: (isOn: boolean) => void;
+  isAuto: boolean; // The note arranges itself
+  onAuto: (isOn: boolean) => void;
   onFixed: (isOn: boolean) => void;
   onGoTo: (page: number) => void;
   onAddPage: () => void;
@@ -62,7 +64,7 @@ export const pagesLabel = ([first, last]: [number, number]) => (first === last ?
 /** Names the pages that the choice of columns is for. */
 const columnsLabel = (fixed: SheetPages | null) => (!fixed || fixed.sections === 1 ? 'Columns' : `Columns on ${pagesLabel(fixed.sectionPages)}`);
 
-export const PagesSheet: React.FC<PagesSheetProps> = ({ page, fixed, keepsDark, onChange, onLayout, onPrint, onKeepDark, onFixed, onGoTo, onAddPage, onJoin, onClose }) => (
+export const PagesSheet: React.FC<PagesSheetProps> = ({ page, fixed, keepsDark, onChange, onLayout, onPrint, onKeepDark, isAuto, onAuto, onFixed, onGoTo, onAddPage, onJoin, onClose }) => (
   <BottomSheet title="Pages" onClose={onClose}>
     {fixed && (
       <>
@@ -92,6 +94,15 @@ export const PagesSheet: React.FC<PagesSheetProps> = ({ page, fixed, keepsDark, 
         Save as PDF
       </button>
     </div>
+    <SheetChoices
+      label="Auto arrange"
+      choices={[
+        { id: 'on', label: 'On' },
+        { id: 'off', label: 'Off' },
+      ]}
+      value={isAuto ? 'on' : 'off'}
+      onChange={(id) => onAuto(id === 'on')}
+    />
     <SheetChoices
       label="View"
       choices={[

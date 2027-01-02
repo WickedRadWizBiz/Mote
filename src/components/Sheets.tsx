@@ -8,12 +8,13 @@ import { BottomSheet, SheetField, SheetRow } from './BottomSheet';
 interface PictureSheetProps {
   title: string;
   startsWithAddress?: boolean;
-  onFile: (file: File) => void;
+  canBeSeveral: boolean;
+  onFiles: (files: File[]) => void;
   onAddress: (url: string) => void;
   onClose: () => void;
 }
 
-export const PictureSheet: React.FC<PictureSheetProps> = ({ title, startsWithAddress = false, onFile, onAddress, onClose }) => {
+export const PictureSheet: React.FC<PictureSheetProps> = ({ title, startsWithAddress = false, canBeSeveral, onFiles, onAddress, onClose }) => {
   const [isAddress, setIsAddress] = useState(startsWithAddress);
   const input = useRef<HTMLInputElement | null>(null);
 
@@ -29,11 +30,12 @@ export const PictureSheet: React.FC<PictureSheetProps> = ({ title, startsWithAdd
             ref={input}
             type="file"
             accept="image/*"
+            multiple={canBeSeveral}
             hidden
             aria-label="Choose a picture"
             onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onFile(file);
+              const files = [...(e.target.files ?? [])];
+              if (files.length > 0) onFiles(files);
             }}
           />
         </>

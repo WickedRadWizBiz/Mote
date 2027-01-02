@@ -6,6 +6,7 @@ import { angleLabel, angleText, turnedRect } from './angles';
 import { AttrPatch, attrList, attrMap } from './attrs';
 import { ANGLE_KEY, AnglePart, DialItem, DialMenu, DialResult, capital, fillLabel, none, round } from './dialMenus';
 import { patchPictureLine } from './directives';
+import { isAutoOn, lookOf } from './autoLayout';
 import { LayoutName, layoutLabel, layoutOf } from './layouts';
 import { ClippedTextDirective } from './markdownParser';
 import { PagePlace, TextPlace, bandsForColumn, columnBox, columnsPerPage, pagePlaceFor, pageRect, PAGE } from './pageFlow';
@@ -139,7 +140,7 @@ const fitItem = ({ fit }: Picture): DialItem => ({
 });
 
 /** Text follows an outline on fixed pages only. On the scrolling page it is shown as Beside. */
-function wrapItem({ wrap, layer, page }: Picture, hasOutline: boolean): DialItem {
+function wrapItem({ wrap, layer, page, isKept }: Picture, hasOutline: boolean): DialItem {
   // On a fixed page, a picture has text beside it only once it has a place
   const shown = hasOutline ? (page === null ? 'jump' : wrap) : wrap === 'outline' ? 'box' : wrap;
   const option = (id: string, label: string, name: Picture['wrap']): DialItem => ({ id, label, checked: layer === 'text' && shown === name });
@@ -147,7 +148,7 @@ function wrapItem({ wrap, layer, page }: Picture, hasOutline: boolean): DialItem
     id: 'wrap',
     label: 'Wrap',
     value: { jump: 'Above and below', box: 'Beside', outline: 'Outline' }[shown],
-    options: [option('beside', 'Beside', 'box'), ...(hasOutline ? [option('outline', 'Outline', 'outline')] : []), option('jump', 'Above and below', 'jump')],
+    options: [option('beside', 'Beside', 'box'), ...(hasOutline ? [option('outline', 'Outline', 'outline')] : []), option('jump', 'Above and below', 'jump'), ...(isKept ? [{ id: 'again', label: 'Arrange again' }] : [])],
   };
 }
 
@@ -257,6 +258,8 @@ export function pickPicture(choice: PictureChoice, item: string, option: string)
       return onPaper(choice) ? paperWrap(choice, 'box') : patch({ ...NO_LAYER, ...besidePatch(choice), wrap: 'box' });
     case 'wrap/outline':
       return onPaper(choice) ? paperWrap(choice, 'outline') : patch({ ...NO_LAYER, ...besidePatch(choice), wrap: 'outline' });
+    case 'wrap/again':
+      return patch({ ...NO_LAYER, ...none(['keep', 'page', 'row', 'col', 'span', 'rows', 'down', 'wrap', 'bleed', 'turn', 'scrim']) });
     case 'wrap/jump':
       return patch({ ...NO_LAYER, wrap: null });
     case 'layer/text':
@@ -393,6 +396,8 @@ export interface PageLook {
   columns: string;
   guides: string;
   fills: string[]; // Layers behind everything, bottom first
+  auto: boolean; // The note arranges itself
+  look: LayoutName | null; // The layout that the person chose in such a note
   fixed: boolean; // Pages of one size instead of one that scrolls
 }
 
@@ -411,6 +416,8 @@ export function readPage(raw: string): PageLook {
     columns: known(COLUMN_CHOICES, 'columns', '1'),
     guides: known(GUIDE_CHOICES, 'guides', 'off'),
     fills: attrList(raw, 'fill'),
+    auto: isAutoOn(raw),
+    look: lookOf(raw),
     fixed: attrs.has('fixed'),
   };
 }

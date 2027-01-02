@@ -28,7 +28,7 @@ function createBlankDoc(): DocumentData {
   return {
     id: `doc-${Date.now()}`,
     title: 'Untitled Solitude',
-    content: `# Untitled Solitude\n/scrim radial\n/clip HORIZON\n\n${NEW_NOTE_TEXT}`,
+    content: `/page fixed, auto\n\n${NEW_NOTE_TEXT}`,
     updatedAt: Date.now(),
   };
 }

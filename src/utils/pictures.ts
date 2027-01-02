@@ -44,6 +44,7 @@ export interface Picture {
   blur: number;
   blend: LayerAsset['blendMode'];
   fills: string[]; // Layers over the picture or in the shape, bottom first
+  isKept: boolean; // Arranged by the person in a note that arranges itself
 }
 
 /** So many columns the straight frame of a turned picture may reach past the grid. */
@@ -111,5 +112,6 @@ export function readPicture(line: string): Picture | null {
     blur: asset.blur,
     blend: asset.blendMode,
     fills: attrList(parts.attrs, 'fill'),
+    isKept: attrs.has('keep'),
   };
 }

@@ -42,7 +42,10 @@ interface PageSheetProps {
   layout: LayoutName | null; // Of the pages that the layout sheet is for
   layoutPages: string | null;
   keepsDark: boolean | null; // null when the page is light anyway
-  onLayout: (section: number, layout: LayoutName) => void;
+  isAuto: boolean;
+  look: LayoutName | null; // That the person chose for a note that arranges itself
+  onAuto: (isOn: boolean) => void;
+  onLayout: (section: number, layout: LayoutName | null) => void;
   onPrint: () => void;
   onKeepDark: (isOn: boolean) => void;
   onChangePage: (key: PageChoice, value: string) => void;
@@ -52,7 +55,7 @@ interface PageSheetProps {
   onJoinPages: () => void;
   onDescribe: (id: string, alt: string) => void;
   onWords: (ref: string, words: string) => void;
-  onFile: (use: PictureUse, file: File) => void;
+  onFiles: (use: PictureUse, files: File[]) => void;
   onAddress: (use: PictureUse, url: string) => void;
 }
 
@@ -91,6 +94,8 @@ export const PageSheet: React.FC<PageSheetProps> = (props) => {
           onLayout={() => props.onSheet({ kind: 'layout', section: props.fixed?.section ?? 0 })}
           onPrint={props.onPrint}
           onKeepDark={props.onKeepDark}
+          isAuto={props.isAuto}
+          onAuto={props.onAuto}
           onFixed={props.onFixed}
           onGoTo={props.onGoTo}
           onAddPage={props.onAddPage}
@@ -99,7 +104,7 @@ export const PageSheet: React.FC<PageSheetProps> = (props) => {
         />
       );
     case 'layout':
-      return <LayoutSheet current={props.layout} forPages={props.layoutPages} onLayout={(layout) => props.onLayout(sheet.section, layout)} onClose={close} />;
+      return <LayoutSheet current={props.isAuto ? (props.look ?? 'auto') : props.layout} forPages={props.layoutPages} onLayout={(layout) => props.onLayout(sheet.section, layout === 'auto' ? null : layout)} onClose={close} />;
     case 'describe':
       return (
         <BottomSheet title="Describe the picture" onClose={close}>
@@ -117,7 +122,8 @@ export const PageSheet: React.FC<PageSheetProps> = (props) => {
         <PictureSheet
           title={sheet.use.to === 'swap' ? 'Choose a picture' : 'Add a picture'}
           startsWithAddress={sheet.startsWithAddress}
-          onFile={(file) => props.onFile(sheet.use, file)}
+          canBeSeveral={sheet.use.to === 'add'}
+          onFiles={(files) => props.onFiles(sheet.use, files)}
           onAddress={(url) => props.onAddress(sheet.use, url)}
           onClose={close}
         />
