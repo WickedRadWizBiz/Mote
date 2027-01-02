@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { History, changeEnd, record, redo, startHistory, undo } from './noteHistory';
+import { History, changeEnd, record, redo, startHistory, typedCharacter, undo } from './noteHistory';
 
 const type = (h: History, text: string, from: number, group = 'text:b1') =>
   [...text].reduce((next, char, i) => record(next, next.present + char, { group, at: from + i * 100 }), h);
@@ -37,4 +37,11 @@ test('changeEnd finds the end of the edit', () => {
   assert.equal(changeEnd('one two', 'one big two'), 8);
   assert.equal(changeEnd('one big two', 'one two'), 4);
   assert.equal(changeEnd('aa', 'aaa'), 3);
+});
+
+test('the typed character is found anywhere in the text', () => {
+  assert.equal(typedCharacter('a cold', 'a bcold'), 'b');
+  assert.equal(typedCharacter('Still', 'Stiall'), 'a');
+  assert.equal(typedCharacter('Still', 'Still.'), '.');
+  assert.equal(typedCharacter('Still', 'Stil'), ' ');
 });

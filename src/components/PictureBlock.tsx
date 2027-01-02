@@ -1,6 +1,6 @@
 /** A picture or a shape placed on the page: in the text, beside it, behind it or in front of it. */
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { shares, turnPoint } from '../utils/angles';
 import { boxFill } from '../utils/fills';
 import { CAPTION_GAP } from '../utils/pageFlow';
@@ -208,6 +208,13 @@ export const PictureBlock: React.FC<PictureBlockProps> = ({
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
   const { shape } = picture;
   const isMissing = !shape && (src === null || (src !== undefined && src === brokenSrc));
+  // Without a network it was only out of reach
+  useEffect(() => {
+    if (brokenSrc === null) return;
+    const retry = () => setBrokenSrc(null);
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [brokenSrc]);
   const layout = pictureLayout(picture, hasTextBelow);
   const [ratio, setRatio] = useState(1); // Height to width of the picture itself
   const boxRef = useRef<HTMLDivElement | null>(null);

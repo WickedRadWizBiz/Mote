@@ -143,6 +143,13 @@ export function bandsForColumn(column: number, columns: string, obstacles: Obsta
   return bands;
 }
 
+/** The least width that is left for text between two heights of a column. */
+export function roomBetween(bands: Band[], width: number, top: number, bottom: number): number {
+  let end = 0;
+  const rows = bands.filter(({ height }) => (end += height) > top && end - height < bottom);
+  return Math.min(...rows.map(({ left, right }) => width - left - right));
+}
+
 /** Where the text of a section stands on its first page, when it does not fill it. */
 export type TextPlace = 'top' | 'middle' | 'bottom';
 

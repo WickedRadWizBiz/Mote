@@ -56,3 +56,15 @@ test('an exported note has no marks, and is the same in everything else', () => 
   const own = 'By: me, was:here by:layout.x.y\n\n/text by:Ann, size:20\nWords.\n\n![A :: by:Ann, was:here](u)\r\n';
   assert.equal(withoutMarks(own), own, 'what a person wrote is no mark');
 });
+
+test('an exported note keeps what a person wrote as by or was, also under the mark of a layout', () => {
+  const own = '# T\n/page fixed\n\n/text by:Ann, size:20\nFirst words.\n\n![A :: by:Ann%2C 1987, was:here, round:12](https://e.com/a.jpg)\n\nMore words, and then some more words to be read.\n';
+  for (const { id } of LAYOUTS) {
+    const laid = joinNote(applyLayout(parseNote(own), 0, id).note);
+    const out = withoutMarks(laid);
+    assert.doesNotMatch(out, /by:layout/, id);
+    assert.match(out, /^\/text .*by:Ann\b/m, id);
+    assert.match(out, /^!\[A :: .*by:Ann%2C 1987.*\]/m, id);
+    assert.match(out, /^!\[A :: .*was:here.*\]/m, id);
+  }
+});

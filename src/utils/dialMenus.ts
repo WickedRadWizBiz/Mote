@@ -105,7 +105,9 @@ function currentValue<K extends LookKey>(choice: TextChoice, key: K): TextLook[K
 function inheritedValue(choice: TextChoice, key: LookKey): string | number | null {
   if (choice.scope === 'all') return null;
   if (isRange(choice.scope)) return shownLook(choice)[key];
-  return choice.look.style || !getHeadingLevel(choice.block.text) ? choice.sheet[styleOf(choice)][key] : null;
+  // A title is only on the page with a /text line, so its changes stay written
+  if (!choice.look.style && getHeadingLevel(choice.block.text) === 1) return null;
+  return shownLook({ ...choice, look: { ...choice.look, ...choice.sheet[styleOf(choice)], own: new Set() } })[key];
 }
 
 const PARAGRAPH_KEYS: readonly string[] = ['lines', 'align'];

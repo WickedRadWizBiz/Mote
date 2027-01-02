@@ -14,12 +14,12 @@ import { LayoutName, Shapes, applyLayout, layoutLabel, layoutOf, needsPicture } 
 import { vibrate } from '../utils/haptics';
 import { copyWords, readWords } from '../utils/clipboard';
 import { parseMoteMarkdown } from '../utils/markdownParser';
-import { changeEnd } from '../utils/noteHistory';
+import { changeEnd, typedCharacter } from '../utils/noteHistory';
 import { patchAttrs } from '../utils/attrs';
 import { Note, NoteOp, applyOp, freePlace, isEmptyText, joinNote, pageAttrs, sectionOf, sectionsOf, textBefore } from '../utils/noteModel';
 import { PAGE, PAGE_GRID, freePlaceOnPage, pageRect } from '../utils/pageFlow';
 import { COLUMNS, GAP, Place, ROW } from '../utils/pageGrid';
-import { lineBeforeTurn, rememberTurn } from '../utils/pageTurns';
+import { linesBeforeTurn, rememberTurn } from '../utils/pageTurns';
 import { savePhoto } from '../utils/photoStore';
 import { MASK_NAMES, newShape, paperPlace, pickPage, pictureAngle, pictureParts, placePatch, readPage, shapePlace, snapPatch, turnPicture } from '../utils/pictureMenus';
 import { PAST_GRID, Picture, ShapeName, readPicture } from '../utils/pictures';
@@ -96,6 +96,7 @@ interface Angling {
 }
 
 interface PageEditorProps {
+  noteId: string; // The same in every visit
   editor: NoteEditor;
   palette: SolarPalette;
   ripples: RippleSource[];
@@ -124,6 +125,7 @@ function loadSize(src: string): Promise<{ width: number; height: number }> {
 }
 
 export const PageEditor: React.FC<PageEditorProps> = ({
+  noteId,
   editor,
   palette,
   ripples,
@@ -352,9 +354,14 @@ export const PageEditor: React.FC<PageEditorProps> = ({
       return;
     }
     const src = file ? URL.createObjectURL(file) : (photos.src(url) ?? url);
-    if (use.to === 'slot') await fillSlot(use.section, url, src);
-    else await addPicture(use.at, url, src);
-    if (file) URL.revokeObjectURL(src);
+    try {
+      if (use.to === 'slot') await fillSlot(use.section, url, src);
+      else await addPicture(use.at, url, src);
+    } catch {
+      onNotice(file ? "This picture can't be opened" : 'No picture at this address');
+    } finally {
+      if (file) URL.revokeObjectURL(src);
+    }
   };
 
   // --------------------------------------------------------------------------------------- Layouts
@@ -1127,6 +1134,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
    */
   const setFixed = (isOn: boolean) => {
     if (isOn && !supportsFlow()) return onNotice("This browser can't show pages yet");
+    if (isOn !== page.fixed) pages.setActive(0);
     const besides = !isOn || page.columns !== '1' ? [] : note.blocks.flatMap(({ id, text, kind }) => {
       const picture = kind === 'picture' ? readPicture(text) : null;
       const anchorId = anchorIdOf(note, id);
@@ -1156,12 +1164,10 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const lineOf = (id: string) => editor.latest().note.blocks.find((block) => block.id === id)!.text;
     const before = placed.map(({ op }) => lineOf(op.id));
     // Back to scrolling, pictures that nobody changed since are written as they were
-    const restored = isOn ? [] : note.blocks.flatMap(({ id, kind, text }): NoteOp[] => {
-      const line = kind === 'picture' ? lineBeforeTurn(text) : null;
-      return line === null ? [] : [{ type: 'text', id, text: line }];
-    });
+    const pictures = isOn ? [] : note.blocks.filter(({ kind }) => kind === 'picture');
+    const restored = linesBeforeTurn(pictures.map(({ text }) => text), noteId).flatMap((line, i): NoteOp[] => (line === null ? [] : [{ type: 'text', id: pictures[i].id, text: line }]));
     editor.apply([turn, ...placed.map(({ op }) => op), ...restored]);
-    if (placed.length > 0) rememberTurn(placed.map(({ op }, i) => [lineOf(op.id), before[i]]));
+    if (placed.length > 0) rememberTurn(placed.map(({ op }, i) => [lineOf(op.id), before[i]]), noteId);
   };
 
   /** Large words and the title stand at the top of the page. */
@@ -1284,7 +1290,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
           setIsRawEdit(!isRawEdit);
         }}
         onChangeRawText={(text) => {
-          onKeystroke(text.length > editor.raw.length ? text[text.length - 1] : ' ');
+          onKeystroke(typedCharacter(editor.raw, text));
           editor.replace(text, 'raw');
         }}
         onTextChange={(id, text) => {

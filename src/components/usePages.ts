@@ -132,14 +132,14 @@ export function usePages(scroller: RefObject<HTMLElement | null>, { isFixed, sec
   );
 
   // Another note starts at its first page
+  useLayoutEffect(() => setActive(0), [session, setActive]);
   useLayoutEffect(() => {
-    setActive(0);
     setZoom(null);
     scroller.current?.scrollTo({ left: 0, top: 0, behavior: 'instant' });
     setCurrent(0);
-  }, [scroller, session, isFixed, setActive]);
+  }, [scroller, session, isFixed]);
 
-  // Turning the phone keeps the page
+  // Turning the phone keeps the page, and so does a look at Raw Edit
   useLayoutEffect(() => {
     if (isFixed) goTo(place.current, true);
   }, [isFixed, goTo]);

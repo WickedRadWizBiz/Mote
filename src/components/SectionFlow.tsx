@@ -13,7 +13,7 @@ import { StyleName, parseTextLine } from '../utils/directives';
 import { getHeadingLevel } from '../utils/inlineMarkdown';
 import { LayoutName } from '../utils/layouts';
 import { Block } from '../utils/noteModel';
-import { Band, Cap, Obstacle, PAGE, STEP, TEXT_HEIGHT, TextPlace, bandsForColumn, columnBox, columnsPerPage, pageCount, roomAbove, textWidth } from '../utils/pageFlow';
+import { Band, Cap, Obstacle, PAGE, STEP, TEXT_HEIGHT, TextPlace, bandsForColumn, columnBox, columnsPerPage, pageCount, roomAbove, roomBetween, textWidth } from '../utils/pageFlow';
 import { GAP, ROW, rectFor } from '../utils/pageGrid';
 import { readPicture } from '../utils/pictures';
 import { startsTurned } from '../utils/richText';
@@ -55,10 +55,11 @@ interface Measured {
 }
 
 const MAX_PASSES = 6;
+const MAX_FRAMES = 10; // With that many passes each
 const LAYOUT_HEAD_PAD = 6; // Below a head that is large
 const CAP_LINES = 3;
 const ASCENDER = 0.6; // How high letters stand on their line, for their size, less what may touch
-const BESIDE_CAP = 64; // Where less than this is left for words in the column, there is no drop cap
+const BESIDE_CAP = 64; // Where less than this is left for words beside the letter, there is no drop cap
 
 /** Older browsers can't lower a first letter without a float, and floats would send it to the last page. */
 const hasInitialLetter = () => CSS.supports('initial-letter', '3') || CSS.supports('-webkit-initial-letter', '3');
@@ -203,6 +204,7 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
   const headRef = useRef<HTMLDivElement | null>(null);
   const [measured, setMeasured] = useState<Measured>({ head: 0, above: 0, caps: {} });
   const passes = useRef(0);
+  const frames = useRef(0);
   const full = useRef(''); // Text that has no room to stand lower
   const [, setLoaded] = useState(0);
 
@@ -251,19 +253,13 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
       if (!after) continue;
       const column = columnAt(after.left);
       const width = widthOfCap(el);
-      if (textWidth(column, columns) - width < BESIDE_CAP) {
-        next.caps[el.dataset.block!] = { column, y: 0, height: 0, width: 0 };
-        continue;
-      }
       const lineHeight = parseFloat(getComputedStyle(el).lineHeight);
       const middle = (after.top + after.height / 2 - box.top) / scale;
-      next.caps[el.dataset.block!] = {
-        column,
-        // From the first line into the last one, but not past them, or the blocks above and below give way too
-        y: Math.max(0, Math.ceil((middle - lineHeight / 2) / STEP - 0.1) * STEP),
-        height: Math.round(((CAP_LINES + (hasTail(el) ? 1 : 0)) * lineHeight) / STEP) * STEP - 2 * STEP,
-        width,
-      };
+      // From the first line into the last one, but not past them, or the blocks above and below give way too
+      const y = Math.max(0, Math.ceil((middle - lineHeight / 2) / STEP - 0.1) * STEP);
+      const height = Math.round(((CAP_LINES + (hasTail(el) ? 1 : 0)) * lineHeight) / STEP) * STEP - 2 * STEP;
+      const hasRoom = roomBetween(bandsForColumn(column, columns, obstacles), boxWidth, y, y + height) - width >= BESIDE_CAP;
+      next.caps[el.dataset.block!] = hasRoom ? { column, y, height, width } : { column, y: 0, height: 0, width: 0 };
     }
 
     const layout: SectionLayout = { pages: 1, loose: {}, beside: isSplit || obstacles.length === 0 ? [] : besidePictures(flow, bands.map((_, i) => bandsForColumn(i, columns, obstacles)), boxWidth) };
@@ -302,15 +298,15 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
       if (TEXT_HEIGHT - end > ROW) layout.low = { y: Math.round(PAGE.top + end), height: Math.round(TEXT_HEIGHT - end) };
     }
 
-    // Every pass can move the lines once more. After a few it has to be good enough.
+    // Every pass can move the lines once more. After a few they go on in the next frame, and after some of those it has to be good enough.
     if (passes.current >= MAX_PASSES) {
-      if (layout.pages > pages) requestAnimationFrame(() => setLoaded((times) => times + 1)); // No text may be left without a page
+      if (layout.pages > pages || frames.current++ < MAX_FRAMES) requestAnimationFrame(() => setLoaded((times) => times + 1)); // No text may be left without a page
       return;
     }
     const isSame = JSON.stringify(next) === JSON.stringify(measured);
     if (!isSame || layout.pages !== pages) {
       if (passes.current++ === 0) requestAnimationFrame(() => (passes.current = 0));
-    }
+    } else frames.current = 0;
     if (!isSame) setMeasured(next);
     onLayout(index, layout);
   });

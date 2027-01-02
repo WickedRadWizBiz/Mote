@@ -52,3 +52,6 @@ export function changeEnd(before: string, after: string): number {
   while (tail < shorter - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
   return after.length - tail;
 }
+
+/** The character that was typed, for its sound. Taking something away sounds like a space. */
+export const typedCharacter = (before: string, after: string): string => (after.length > before.length ? after[changeEnd(before, after) - 1] : ' ');

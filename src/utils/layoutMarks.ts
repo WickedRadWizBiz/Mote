@@ -120,14 +120,20 @@ export function takeBackAttrs(raw: string, kind: MarkedKind): { raw: string | nu
   return { raw: all && kind === 'picture' && mark.was === null ? ` ${all}` : all || null, isChanged: true };
 }
 
+/** The same without a mark, but with a `by` or `was` of the person whose place it took. */
+function withoutMark(raw: string): string {
+  const own = parseAttrs(readMark(raw)?.was ?? '').filter(({ key }) => (MARK_KEYS as readonly string[]).includes(key));
+  return patchAttrs(unmarked(raw), Object.fromEntries(own.map(({ key, value }) => [key, value])));
+}
+
 /** A note for other apps: the same to the letter, but without what layouts noted for each other. */
 export function withoutMarks(raw: string): string {
   const clean = (line: string) => {
     const attrs = pictureAttrs(line);
-    if (attrs !== null) return readMark(attrs) ? writePictureAttrs(line, unmarked(attrs) || null) : line;
+    if (attrs !== null) return readMark(attrs) ? writePictureAttrs(line, withoutMark(attrs) || null) : line;
     if (!isTextLine(line) && !isPageLine(line)) return line;
     const [, head, own, end] = line.match(/^(\s*\/\w+[ \t]+)(.*?)(\s*)$/)!;
-    return readMark(own) ? head + unmarked(own) + end : line;
+    return readMark(own) ? head + withoutMark(own) + end : line;
   };
   return raw.split('\n').map(clean).join('\n');
 }
