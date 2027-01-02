@@ -122,7 +122,7 @@ export const NEW_NOTE_TEXT = 'Begin your thought here...';
  */
 export function getDocumentTitle(raw: string): string {
   const { title, isUntitled } = parseMoteMarkdown(raw);
-  return plainText((isUntitled && raw.match(/^\/text headline\b.*\n(?:#+ +)?(\S.*)$/m)?.[1]) || title);
+  return plainText((isUntitled && raw.match(/^\/text headline\b.*\r?\n(?!\/[a-z])(?:#+ +)?(\S.*)$/m)?.[1]) || title);
 }
 
 /**

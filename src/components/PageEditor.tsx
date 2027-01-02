@@ -386,11 +386,12 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   /** Several pictures at once, from the phone or dropped on the page. */
   const addFiles = async (at: InsertPlace, files: File[], isDropped = false) => {
     setSheet(null);
-    const urls = (await Promise.all(files.map(takeFile))).filter((url) => url !== null);
-    if (urls.length === 0) return;
-    if (isAuto) return dropPictures(at, urls, isDropped);
-    for (const [i, url] of urls.entries()) {
-      const src = URL.createObjectURL(files[i]);
+    const taken = await Promise.all(files.map(async (file) => ({ file, url: await takeFile(file) })));
+    const opened = taken.flatMap(({ file, url }) => (url === null ? [] : [{ file, url }]));
+    if (opened.length === 0) return;
+    if (isAuto) return dropPictures(at, opened.map(({ url }) => url), isDropped);
+    for (const { file, url } of opened) {
+      const src = URL.createObjectURL(file);
       await addPicture(at, url, src);
       URL.revokeObjectURL(src);
     }

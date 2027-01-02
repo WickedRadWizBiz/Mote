@@ -344,7 +344,7 @@ function replaceLine(note: Note, [gap, line]: [number, number], replace: (text: 
 /** The picture behind the page or the title becomes one on the grid, clear and without the wash. */
 export function takeInBackdrop(note: Note, section: number): Note {
   const isBackdrop = (text: string) => {
-    const asset = parsePictureLine(text) && parseImageDirective(text.trim());
+    const asset = readPicture(text)?.shape === null && parseImageDirective(text.trim());
     return asset ? asset.plane === -1 || asset.plane === 0.5 : false;
   };
   const spot = linesOf(note, section).find(([gap, line]) => isBackdrop(note.gaps[gap].split('\n')[line]));
@@ -568,7 +568,7 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
     while (all[next] && ((all[next].kind === 'picture' && (!isPhoto(all[next]) || isKept(all[next]))) || all[next].id === caption?.id)) next++;
     const [deck, ...more] = all.slice(next);
     // One short paragraph would be lost on a page of its own
-    const isDeck = deck && more.length === 0 && isText(deck) && isShort(deck, DECK_MAX) && wordsOf(deck) !== NEW_NOTE_TEXT && (isPlain(deck) || styleOf(deck) === 'intro');
+    const isDeck = deck && more.length === 0 && isText(deck) && isShort(deck, DECK_MAX) && !isWaiting(deck) && (isPlain(deck) || styleOf(deck) === 'intro');
     if (isDeck) style(deck, 'intro');
     else {
       release(photos(i).filter(({ id }) => id !== photo?.id));
@@ -675,7 +675,7 @@ export function applyLayout(from: Note, at: number, layout: LayoutName, shapes: 
       const index = own.findIndex(({ id }) => id === quote.id);
       send(i, own.slice(0, index).filter((block) => isPhoto(block) && !isKept(block)), index);
     }
-    if (quote) setSize(quote, 'quote', fitSize(wordsOf(quote) === NEW_NOTE_TEXT ? LIKELY_QUOTE : wordsOf(quote), QUOTES, WIDTH / 0.86));
+    if (quote) setSize(quote, 'quote', fitSize(isWaiting(quote) ? LIKELY_QUOTE : wordsOf(quote), QUOTES, WIDTH / 0.86));
     setPage(section, 'quote', part, { text: 'middle', fill: [QUOTE_FILL] });
     const own = blocksOf(section);
     const index = own.findIndex(({ id }) => id === quote?.id);

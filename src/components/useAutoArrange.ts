@@ -53,6 +53,10 @@ export function useAutoArrange({ editor, isOn, isBusy, isMoving, keyboard, loadS
 
   // The back button of a phone puts the keyboard away and leaves the cursor
   const hadKeyboard = useRef(false);
+  const endTyping = useEffectEvent(() => {
+    const el = typedIn();
+    if (isOn && el) endEditing(el);
+  });
   useEffect(() => {
     if (keyboard > 0) {
       hadKeyboard.current = true;
@@ -60,12 +64,9 @@ export function useAutoArrange({ editor, isOn, isBusy, isMoving, keyboard, loadS
     }
     if (!hadKeyboard.current) return;
     hadKeyboard.current = false;
-    const timer = window.setTimeout(() => {
-      const el = typedIn();
-      if (isOn && el) endEditing(el);
-    }, KEYBOARD_AWAY_MS);
+    const timer = window.setTimeout(() => endTyping(), KEYBOARD_AWAY_MS);
     return () => clearTimeout(timer);
-  }, [keyboard, isOn]);
+  }, [keyboard]);
 
   return { settle: (raw) => void (settled.current = raw) };
 }

@@ -304,6 +304,12 @@ test('one short paragraph stays on the cover, and the first words of a new note 
   assert.match(shown(raw), /\/text intro\nOnly the ledge/);
   assert.equal(lay(raw, 'cover').raw, raw);
   assert.equal(sectionsOf(parseNote(lay(NOTES.new, 'cover').raw)).length, 2);
+  assert.equal(sectionsOf(parseNote(lay('# Tide\n\nBegin writing here', 'cover').raw)).length, 2);
+});
+
+test('a shape behind the page stays there and is never taken for the picture of a layout', () => {
+  const line = '![Circle :: Z:-1](shape:circle)';
+  for (const layout of ['cover', 'essay', 'opener'] as const) assert.ok(lay(`${line}\n\n# Tide\n\nWords.`, layout).raw.includes(line), layout);
 });
 
 test('a quote is never the name of the writer, and the title before it becomes a cover', () => {
