@@ -1,10 +1,13 @@
 import React, { useLayoutEffect, useRef } from 'react';
-import { readParagraphText, writeParagraphText } from '../utils/editableText';
+import { readParagraphText, rewriteParagraph, textRange, writeParagraphText } from '../utils/editableText';
+import { changeEnd } from '../utils/noteHistory';
 
 interface EditableParagraphProps
   extends Omit<React.HTMLAttributes<HTMLParagraphElement>, 'children' | 'contentEditable' | 'onInput'> {
+  'data-block'?: string;
   text: string;
   onTextChange: (text: string) => void;
+  onDone: () => void; // Typing is over and the text may be split into paragraphs again
 }
 
 let isPressed = false;
@@ -32,6 +35,38 @@ function afterPress(callback: () => void): void {
   window.addEventListener('mouseup', done, true);
 }
 
+/** Lets the browser type in a paragraph. Until then it is plain text, so a hold can open the dial. */
+export function makeEditable(el: HTMLElement): void {
+  if (el.isContentEditable) return;
+  try {
+    el.contentEditable = 'plaintext-only';
+  } catch {
+    el.contentEditable = 'true'; // Older Firefox
+  }
+}
+
+export function selectText(el: HTMLElement, start: number, end = start): void {
+  const range = textRange(el, start, end);
+  const selection = window.getSelection();
+  if (!range || !selection) return;
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+/** Starts typing at a text offset. Call it inside a tap or click, or phones keep the keyboard closed. */
+export function beginEditing(el: HTMLElement, start: number, end = start): void {
+  makeEditable(el);
+  el.dataset.editing = '';
+  el.focus({ preventScroll: true });
+  selectText(el, start, end);
+}
+
+/** Ends typing at once, also under a finger that is still down. The phone's keyboard closes. */
+export function endEditing(el: HTMLElement): void {
+  isPressed = false;
+  el.blur();
+}
+
 /**
  * The browser owns this element's content while the user types. React must not render the text as
  * children: replacing the text node on a keystroke sends the caret back to the start.
@@ -39,6 +74,7 @@ function afterPress(callback: () => void): void {
 export const EditableParagraph: React.FC<EditableParagraphProps> = ({
   text,
   onTextChange,
+  onDone,
   onBlur,
   className = '',
   ...rest
@@ -48,23 +84,31 @@ export const EditableParagraph: React.FC<EditableParagraphProps> = ({
   // Runs after every render, but only touches the page when the text came from somewhere else
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el && readParagraphText(el) !== text) writeParagraphText(el, text);
+    if (!el || readParagraphText(el) === text) return;
+    const before = el.textContent ?? '';
+    const isKept = rewriteParagraph(el, text);
+    // Undo while typing: go on where the change was
+    if (!isKept && document.activeElement === el) selectText(el, changeEnd(before, el.textContent ?? ''));
   });
 
   // Showing the Markdown marks moves the text, so wait for the click to finish. On focus would be too
   // early: the browser places the caret after that, and it would land on the wrong letter.
   const showMarks = () => {
-    if (ref.current) ref.current.dataset.editing = '';
+    if (ref.current?.isContentEditable) ref.current.dataset.editing = '';
   };
 
   return (
     <p
       {...rest}
       ref={ref}
-      contentEditable="plaintext-only"
-      suppressContentEditableWarning={true}
+      tabIndex={0}
       onClickCapture={showMarks}
       onKeyDownCapture={showMarks}
+      // Reached with the keyboard: there is no tap to wait for
+      onFocus={(e) => {
+        const el = e.currentTarget;
+        if (!el.isContentEditable && el.matches(':focus-visible')) beginEditing(el, 0);
+      }}
       // Formatting typed as Markdown takes effect on leaving the paragraph, so the page is never
       // rewritten under the caret. If only the window lost focus, the caret is still here.
       onBlur={(e) => {
@@ -72,13 +116,15 @@ export const EditableParagraph: React.FC<EditableParagraphProps> = ({
         afterPress(() => {
           if (document.activeElement === el) return;
           delete el.dataset.editing;
+          el.removeAttribute('contenteditable');
           writeParagraphText(el, readParagraphText(el));
+          onDone();
         });
         onBlur?.(e);
       }}
       onInput={(e) => onTextChange(readParagraphText(e.currentTarget))}
       // pre-wrap stops the browser from saving typed spaces as non-breaking spaces
-      className={`whitespace-pre-wrap min-h-[1lh] ${className}`}
+      className={`mote-text whitespace-pre-wrap min-h-[1lh] ${className}`}
     />
   );
 };

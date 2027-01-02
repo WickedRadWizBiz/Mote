@@ -4,7 +4,10 @@
  * and InDesign column layout threading.
  */
 
-import { getHeadingLevel, parseInline } from './inlineMarkdown';
+import { attrList } from './attrs';
+import { StyleLine, hasPlace, isPageLine, isTextLine, parseMaskLine, parsePictureLine, parseStyleLine } from './directives';
+import { getHeadingLevel } from './inlineMarkdown';
+import { plainText } from './richText';
 
 export type ZPlane = -1 | 0 | 0.5 | 1;
 
@@ -29,6 +32,7 @@ export interface ClippedTextDirective {
   panX: number; // percentage pan
   panY: number;
   scale: number;
+  fills?: string[]; // Layers in the letters or on the card, bottom first
 }
 
 export interface ParsedDocument {
@@ -41,6 +45,8 @@ export interface ParsedDocument {
   clippedSections: ClippedTextDirective[];
   activeScrim: 'none' | 'top' | 'bottom' | 'radial';
   activeBlend: 'normal' | 'difference' | 'multiply' | 'screen' | 'overlay';
+  styleLines: StyleLine[]; // /style lines in order
+  pageLines: string[]; // /page lines in order
 }
 
 /**
@@ -50,16 +56,11 @@ export interface ParsedDocument {
  * or ![alt text :: over, dim:20](url)
  */
 export function parseImageDirective(line: string): LayerAsset | null {
-  const match = line.match(/^!\[(.*?)\]\((.*?)\)/);
-  if (!match) return null;
+  const picture = parsePictureLine(line);
+  if (!picture) return null;
 
-  const rawConfig = match[1];
-  const url = match[2].trim();
-
-  // Parse config parts separated by "::"
-  const parts = rawConfig.split('::');
-  const alt = parts[0].trim();
-  const directives = parts[1] ? parts[1].split(',').map(s => s.trim().toLowerCase()) : [];
+  const { alt, url } = picture;
+  const directives = picture.attrs ? picture.attrs.split(',').map(s => s.trim().toLowerCase()) : [];
 
   let plane: ZPlane = 0;
   let bleed = false;
@@ -105,15 +106,19 @@ export function parseImageDirective(line: string): LayerAsset | null {
   };
 }
 
+/** What a /clip or /punch line shows. */
+export function readMask(line: string): ClippedTextDirective | null {
+  const mask = parseMaskLine(line);
+  return mask && { text: mask.words || 'SURFACE TENSION', mode: mask.mode, panX: 50, panY: 50, scale: 100, fills: attrList(mask.attrs, 'fill') };
+}
+
 const DEFAULT_TITLE = 'Untitled Mote';
 
 /**
- * Title shown in the document list: the first `# ` heading without its bold markers.
+ * Title shown in the document list: the first `# ` heading without its formatting marks.
  */
 export function getDocumentTitle(raw: string): string {
-  return parseInline(parseMoteMarkdown(raw).title)
-    .map((segment) => segment.text)
-    .join('');
+  return plainText(parseMoteMarkdown(raw).title);
 }
 
 /**
@@ -127,6 +132,8 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
   const clippedSections: ClippedTextDirective[] = [];
   const cleanProseLines: string[] = [];
   const proseLineNumbers: number[] = [];
+  const styleLines: StyleLine[] = [];
+  const pageLines: string[] = [];
 
   let activeScrim: ParsedDocument['activeScrim'] = 'none';
   let activeBlend: ParsedDocument['activeBlend'] = 'normal';
@@ -139,8 +146,15 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
     // Title detection
     if (trimmed.startsWith('# ') && title === null) {
       title = trimmed.replace('# ', '').trim();
-      continue;
+      // A /text line right above makes the title a visible block as well
+      if (i === 0 || !isTextLine(lines[i - 1])) continue;
     }
+
+    // Layout lines: /text, /style and /page
+    const styleLine = parseStyleLine(line);
+    if (styleLine) styleLines.push(styleLine);
+    if (isPageLine(line)) pageLines.push(trimmed);
+    if (styleLine || isPageLine(line) || isTextLine(line)) continue;
 
     // Slash command: /scrim [top | bottom | radial]
     if (trimmed.startsWith('/scrim')) {
@@ -165,22 +179,16 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
     }
 
     // Slash command: /clip {text} or /punch {text}
-    if (trimmed.startsWith('/clip') || trimmed.startsWith('/punch')) {
-      const isClip = trimmed.startsWith('/clip');
-      const text = trimmed.replace(isClip ? '/clip' : '/punch', '').trim();
-      clippedSections.push({
-        text: text || 'SURFACE TENSION',
-        mode: isClip ? 'clip' : 'punch',
-        panX: 50,
-        panY: 50,
-        scale: 100,
-      });
+    const mask = parseMaskLine(line);
+    if (mask && !mask.isPlaced) {
+      clippedSections.push(readMask(line)!);
       continue;
     }
 
     // Image directive check
     const asset = parseImageDirective(trimmed);
-    if (asset) {
+    const isPlaced = hasPlace(parsePictureLine(trimmed)?.attrs ?? '');
+    if (asset && !(isPlaced && asset.plane !== 0.5)) {
       if (asset.plane === -1) {
         backdropAssets.push(asset);
         continue;
@@ -207,6 +215,8 @@ export function parseMoteMarkdown(rawText: string): ParsedDocument {
     clippedSections,
     activeScrim,
     activeBlend,
+    styleLines,
+    pageLines,
   };
 }
 
@@ -227,18 +237,23 @@ export function splitProseSource(rawText: string, proseLineNumbers: number[]): P
   const lines = rawText.split('\n');
   const isProse = new Set(proseLineNumbers);
 
-  // Group prose lines into paragraphs, separated by empty lines. A heading line stands alone.
+  // Group prose lines into paragraphs, separated by empty lines. Heading, picture and mask lines stand
+  // alone, and a /text line ends the paragraph above it.
   const groups: number[][] = [];
   let group: number[] = [];
   for (const n of proseLineNumbers) {
-    const isHeading = getHeadingLevel(lines[n]) > 0;
-    if (lines[n] !== '' && !isHeading) {
+    const standsAlone = getHeadingLevel(lines[n]) > 0 || parsePictureLine(lines[n]) !== null || parseMaskLine(lines[n]) !== null;
+    if (group.length > 0 && lines.slice(group[group.length - 1] + 1, n).some(isTextLine)) {
+      groups.push(group);
+      group = [];
+    }
+    if (lines[n] !== '' && !standsAlone) {
       group.push(n);
       continue;
     }
     if (group.length > 0) groups.push(group);
     group = [];
-    if (isHeading) groups.push([n]);
+    if (standsAlone) groups.push([n]);
   }
   if (group.length > 0) groups.push(group);
 
@@ -254,9 +269,11 @@ export function splitProseSource(rawText: string, proseLineNumbers: number[]): P
 
     const first = numbers[0];
     const last = numbers[numbers.length - 1];
-    for (let n = nextLine; n <= last; n++) {
-      if (n < first || !isProse.has(n)) gap += `${lines[n]}\n`;
-    }
+    const between = lines.slice(nextLine, first);
+    const inside = lines.slice(first, last + 1).filter((_, i) => !isProse.has(first + i));
+    // A /text line only counts right above its paragraph, so nothing may move in between
+    const textLine = inside.length > 0 && between.length > 0 && isTextLine(between[between.length - 1]) ? between.splice(-1) : [];
+    gap += [...between, ...inside, ...textLine].map((line) => `${line}\n`).join('');
 
     const textStart = block.indexOf(text);
     gaps.push(gap + block.slice(0, textStart));

@@ -1,0 +1,70 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { NoteOp, applyOp, joinNote, parseNote } from './noteModel';
+import { PictureChoice, newShape, pageMenu, pickPage, pickPicture, pictureMenu, readPage, snapPatch } from './pictureMenus';
+import { patchPictureLine } from './directives';
+import { readPicture } from './pictures';
+
+const grid = { width: 342, gap: 12, row: 24 };
+const choice = (line: string): PictureChoice => ({ id: 'b1', line, picture: readPicture(line)!, height: 336, grid });
+
+const after = (raw: string, ops: NoteOp[] = []) => {
+  const note = parseNote(raw);
+  const [id] = note.blocks.map((b) => b.id);
+  return joinNote(ops.map((op) => ('id' in op ? { ...op, id } : op)).reduce(applyOp, note));
+};
+
+test('no dial for pictures, shapes or the page offers more than six choices', () => {
+  const pictures = ['![a](u)', '![a](shape:box)', '![a](shape:circle)', '![a](shape:line)'].map((line) => pictureMenu(choice(line)));
+  for (const menu of [...pictures, pageMenu(readPage(''))]) {
+    for (const items of [menu.items, ...menu.items.flatMap((item) => (item.options ? [item.options] : []))]) assert.ok(items.length <= 6);
+  }
+});
+
+test('picture choices write short attributes and take them away again', () => {
+  const pick = (attrs: string, path: string) => {
+    const line = `![a :: ${attrs}](u)`;
+    const [item, option] = path.split('/');
+    return after(line, pickPicture(choice(line), item, option).ops);
+  };
+  assert.equal(pick('col:1, span:6, rows:14', 'wrap/beside'), '![a :: col:4, span:3, rows:7, wrap:box](u)');
+  assert.equal(pick('col:1, span:3, rows:9', 'layer/under'), '![a :: col:1, span:3, rows:9, under](u)');
+  assert.equal(pick('col:1, span:3, rows:9, backdrop', 'layer/text'), '![a :: col:1, span:3, rows:9](u)');
+  assert.equal(pick('col:1, span:3, dim:80', 'layer/fade'), '![a :: col:1, span:3](u)');
+  assert.equal(pick('col:1, span:3, blend:mult', 'layer/blend'), '![a :: col:1, span:3, blend:screen](u)');
+  assert.equal(pick('col:1, span:3, rows:9', 'frame/circle'), '![a :: col:1, span:3, rows:6.88, round:full](u)');
+  assert.equal(pick('col:1, span:3', 'fit/bigger'), '![a :: col:1, span:3, zoom:1.15](u)');
+});
+
+test('page choices write the /page line', () => {
+  assert.equal(after('# T\n\nOne', pickPage('columns', '62/38').ops), '# T\n/page columns:62/38\n\nOne');
+  assert.equal(after('# T\n/page columns:2, fixed\n\nOne', pickPage('columns', '1').ops), '# T\n/page fixed\n\nOne');
+});
+
+test('fills of the page are layers of the /page line', () => {
+  const op = (fill: string[]): NoteOp => ({ type: 'pageAttrs', section: 0, patch: { fill } });
+  const raw = after('# T\n/page columns:2\n\nOne', [op(['sand 40%', 'texture paper 40%'])]);
+  assert.equal(raw, '# T\n/page columns:2, fill:sand 40%, fill:texture paper 40%\n\nOne');
+  assert.deepEqual(readPage(' columns:2, fill:sand 40%, fill:texture paper 40%').fills, ['sand 40%', 'texture paper 40%']);
+  assert.equal(after(raw, [op([])]), '# T\n/page columns:2\n\nOne');
+});
+
+test('shapes are picture lines that can turn into one another', () => {
+  assert.equal(newShape('box', grid), '![Box :: col:2, span:4, rows:6, fill:sand](shape:box)');
+  assert.equal(newShape('circle', grid), '![Circle :: col:3, span:2, rows:4.42, fill:sand](shape:circle)');
+  const to = (line: string, shape: string) => after(line, pickPicture(choice(line), 'shape', shape).ops);
+  assert.equal(to(newShape('box', grid), 'line'), '![Line :: col:2, span:4, rows:6, fill:sand](shape:line)');
+  assert.equal(to('![My mark :: col:1, span:2, rows:3](shape:line)', 'circle'), '![My mark :: col:1, span:2, rows:4.42](shape:circle)');
+  const circle = '![C :: col:1, span:2, rows:4.42](shape:circle)';
+  assert.equal(readPicture(circle)!.round, 'full');
+  const square = after(circle, pickPicture(choice(circle), 'frame', 'square').ops);
+  assert.equal(readPicture(square)!.round, 0);
+});
+
+test('snapping off keeps the place, on again it goes to the grid', () => {
+  const line = '![a :: col:2, span:3, rows:9](u)';
+  const off = patchPictureLine(line, snapPatch(choice(line)));
+  assert.equal(off, '![a :: col:2, span:3, rows:9, snap:off](u)');
+  const moved = off.replace('col:2', 'col:2.41').replace('rows:9', 'rows:8.7');
+  assert.equal(patchPictureLine(moved, snapPatch(choice(moved))), line);
+});

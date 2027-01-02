@@ -1,0 +1,218 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { attrMap } from './attrs';
+import { SAMPLE_DOCUMENTS } from '../data/sampleDocuments';
+import { getDocumentTitle, parseMoteMarkdown } from './markdownParser';
+import { Note, NoteOp, applyOp, freePlace, joinNote, pageAttrs, parseNote, settleNote } from './noteModel';
+
+const EXAMPLE = `# The quiet of stone
+/style body size:19, lines:1.65
+/style quote size:30, color:rust
+/page columns:2
+
+/text headline
+## The quiet *of stone*
+
+/text byline
+By Mara Lind
+
+/text body, dropcap, align:left
+The morning sun creeps over the [basalt ledge :: color:rust, size:24] without a sound.
+
+![Quarry at dawn :: col:4, span:3, rows:10, down:2, wrap:box, round:12](photo:k3f9a2)
+
+/text quote
+Space was never empty.`;
+
+const ids = (note: Note) => note.blocks.map((block) => block.id);
+const texts = (note: Note) => note.blocks.map((block) => block.text);
+const op = (raw: string, make: (id: string[]) => NoteOp) => {
+  const note = parseNote(raw);
+  return joinNote(applyOp(note, make(ids(note))));
+};
+
+test('joining a parsed note returns its exact source', () => {
+  const cases = [
+    ...SAMPLE_DOCUMENTS.map((doc) => doc.content),
+    EXAMPLE,
+    '# T\n/scrim top\n\n/clip X\n\nOne.\n\nTwo\nlines.',
+    '# T\n\nOne.\n\n# Two\n\n![a](u)\n\n/clip X\n\nTail.\n',
+    '\n\n  One. \n\n\n \n\nTwo.\n\n',
+    '# T\nIntro\n## Sub\nBody\nmore\n### Next\n#### Last',
+    'One\n/text quote\nTwo\n![p :: col:1](u)\nThree\n/text body',
+    '/text headline\n# Title',
+    '  /text quote  \n  Two',
+    '# T',
+    '',
+  ];
+  for (const raw of cases) assert.equal(joinNote(parseNote(raw)), raw);
+});
+
+test('a note is read into blocks with their /text line', () => {
+  const note = parseNote(EXAMPLE);
+  assert.deepEqual(note.blocks.map((b) => [b.kind, b.attrsLine]), [
+    ['text', '/text headline\n'],
+    ['text', '/text byline\n'],
+    ['text', '/text body, dropcap, align:left\n'],
+    ['picture', ''],
+    ['text', '/text quote\n'],
+  ]);
+  const parsed = parseMoteMarkdown(EXAMPLE);
+  assert.deepEqual(parsed.styleLines.map((line) => line.style), ['body', 'quote']);
+  assert.equal(attrMap(pageAttrs(parsed.pageLines)).get('columns'), '2');
+  assert.deepEqual([...attrMap(pageAttrs(['/page fixed, running:My title'])).keys()], ['fixed', 'running']);
+});
+
+test('lines that only look like layout stay prose', () => {
+  for (const raw of ['/page is a word', '/text me later', '/style guides matter', '/style body text is long', '/pages columns:2', '/text']) {
+    assert.deepEqual(texts(parseNote(raw)), [raw]);
+  }
+});
+
+test('/text ends the paragraph above it and only counts on the line right before its block', () => {
+  const note = parseNote('One\n/text quote\nTwo\n\n/text quote\n\nThree');
+  assert.deepEqual(note.blocks.map((b) => [b.text, b.attrsLine]), [['One', ''], ['Two', '/text quote\n'], ['Three', '']]);
+});
+
+test('the title is hidden unless a /text line sits right above it', () => {
+  assert.deepEqual(texts(parseNote('# Title\n\nBody')), ['Body']);
+  const shown = '/text headline\n# Title\n\nBody';
+  assert.deepEqual(texts(parseNote(shown)), ['# Title', 'Body']);
+  assert.equal(getDocumentTitle(shown), 'Title');
+  assert.equal(getDocumentTitle('# The *quiet* [stone :: color:rust]'), 'The quiet stone');
+});
+
+test('placed pictures leave the layer lists, unplaced ones stay there', () => {
+  const raw = '![a :: under](u)\n![b :: under, col:1, span:6](u)\n![c :: over, page:2](u)\n![d :: over](u)\n![e :: depth, col:1](u)';
+  const parsed = parseMoteMarkdown(raw);
+  assert.deepEqual(parsed.backdropAssets.map((a) => a.alt), ['a']);
+  assert.deepEqual(parsed.overlayAssets.map((a) => a.alt), ['d']);
+  assert.deepEqual(parsed.depthSplitAssets.map((a) => a.alt), ['e']);
+  assert.deepEqual(parseNote(raw).blocks.map((b) => b.kind), ['picture', 'picture']);
+});
+
+test('each change rewrites only its own lines', () => {
+  const quote = '/text quote\nSpace was never empty.';
+  assert.equal(op(EXAMPLE, (id) => ({ type: 'text', id: id[1], text: 'By Ada' })), EXAMPLE.replace('By Mara Lind', 'By Ada'));
+  assert.equal(op(EXAMPLE, (id) => ({ type: 'blockAttrs', id: id[2], patch: { align: 'center' } })), EXAMPLE.replace('align:left', 'align:center'));
+  assert.equal(op(EXAMPLE, (id) => ({ type: 'blockAttrs', id: id[3], patch: { col: '1', down: null } })), EXAMPLE.replace('col:4', 'col:1').replace(' down:2,', ''));
+  assert.equal(op(EXAMPLE, (id) => ({ type: 'blockAttrs', id: id[4], patch: {}, style: 'caption' })), EXAMPLE.replace(quote, quote.replace('/text quote', '/text caption')));
+  assert.equal(op(EXAMPLE, (id) => ({ type: 'range', id: id[4], start: 0, end: 5, patch: { bold: true } })), EXAMPLE.replace('Space', '**Space**'));
+  assert.equal(op(EXAMPLE, () => ({ type: 'styleDef', style: 'quote', patch: { size: '34' } })), EXAMPLE.replace('size:30', 'size:34'));
+  assert.equal(op(EXAMPLE, () => ({ type: 'pageAttrs', section: 0, patch: { columns: null } })), EXAMPLE.replace('/page columns:2\n', ''));
+  assert.equal(op(EXAMPLE, (id) => ({ type: 'remove', id: id[4] })), EXAMPLE.replace(`\n\n${quote}`, ''));
+});
+
+test('new layout lines go below the title', () => {
+  const add = (raw: string) => op(raw, () => ({ type: 'pageAttrs', section: 0, patch: { columns: '2' } }));
+  assert.equal(add('# T\n/scrim top\n\nOne'), '# T\n/page columns:2\n/scrim top\n\nOne');
+  assert.equal(add('# T\n/style body size:20\n\nOne'), '# T\n/style body size:20\n/page columns:2\n\nOne');
+  assert.equal(add('# T'), '# T\n/page columns:2');
+  assert.equal(add('One'), '/page columns:2\nOne');
+  assert.equal(add('/text headline\n# T\n\nOne'), '/text headline\n# T\n/page columns:2\n\nOne');
+  assert.equal(add('/text headline\n# T'), '/text headline\n# T\n/page columns:2');
+});
+
+test('a /text line comes and goes without joining paragraphs', () => {
+  const style = (raw: string, i: number, patch: Extract<NoteOp, { type: 'blockAttrs' }>) => op(raw, (id) => ({ ...patch, id: id[i] }));
+  const to = (name: 'quote' | 'body') => ({ type: 'blockAttrs' as const, id: '', patch: {}, style: name });
+  assert.equal(style('One\n\nTwo', 1, to('quote')), 'One\n\n/text quote\nTwo');
+  assert.equal(style('One\n\n/text quote\nTwo', 1, to('body')), 'One\n\nTwo');
+  assert.equal(style('One\n/text quote\nTwo', 1, to('body')), 'One\n/text body\nTwo');
+  assert.equal(style('## Sub', 0, to('body')), '/text body\n## Sub');
+  assert.equal(style('## Sub', 0, { type: 'blockAttrs', id: '', patch: { color: 'rust' } }), '/text color:rust\n## Sub');
+});
+
+test('insert, move and remove keep every id and undo each other', () => {
+  const raw = '# T\n\nOne\n\nTwo\n\nThree';
+  const note = parseNote(raw);
+  const [one, two, three] = ids(note);
+
+  const added = applyOp(note, { type: 'insert', beforeId: two, source: '![p :: col:1](u)' });
+  assert.equal(joinNote(added), '# T\n\nOne\n\n![p :: col:1](u)\n\nTwo\n\nThree');
+  const picture = ids(added)[1];
+  assert.deepEqual(ids(added), [one, picture, two, three]);
+  assert.equal(joinNote(applyOp(added, { type: 'remove', id: picture })), raw);
+
+  const moved = applyOp(added, { type: 'move', id: picture, beforeId: null });
+  assert.deepEqual(ids(moved), [one, two, three, picture]);
+  assert.equal(joinNote(moved), '# T\n\nOne\n\nTwo\n\nThree\n\n![p :: col:1](u)');
+  assert.equal(joinNote(applyOp(moved, { type: 'move', id: picture, beforeId: two })), joinNote(added));
+  assert.equal(applyOp(added, { type: 'move', id: picture, beforeId: two }), added);
+  assert.equal(joinNote(applyOp(parseNote(''), { type: 'insert', beforeId: null, source: 'Hi' })), 'Hi');
+});
+
+test('moving one of two equal blocks keeps their ids apart', () => {
+  const note = parseNote('Same\n\nOther\n\nSame');
+  const [first, other, last] = ids(note);
+  assert.deepEqual(ids(applyOp(note, { type: 'move', id: first, beforeId: null })), [other, last, first]);
+});
+
+test('ids survive edits from elsewhere', () => {
+  const note = parseNote('One\n\nTwo\n\nThree');
+  const [one, two, three] = ids(note);
+  assert.deepEqual(ids(parseNote('One\n\nTwo changed\n\nThree', note)), [one, two, three]);
+  assert.deepEqual(ids(parseNote('Three\n\nTwo\n\nOne', note)), [three, two, one]);
+  const longer = ids(parseNote('One\n\nNew\n\nTwo\n\nThree', note));
+  assert.deepEqual([longer[0], longer[2], longer[3]], [one, two, three]);
+  assert.ok(!ids(note).includes(longer[1]));
+  assert.notDeepEqual(ids(parseNote('One\n\nTwo\n\nThree')), ids(note));
+});
+
+test('typing a blank line splits a block, and the new paragraph keeps the look', () => {
+  const typed = (raw: string, text: string) => {
+    const note = parseNote(raw);
+    const [id] = ids(note);
+    const settled = settleNote(applyOp(note, { type: 'text', id, text }), id);
+    assert.equal(ids(settled)[0], id);
+    return joinNote(settled);
+  };
+  assert.equal(typed('/text quote, color:rust\nOne\n\nEnd', 'One\n\nTwo'), '/text quote, color:rust\nOne\n\n/text quote, color:rust\nTwo\n\nEnd');
+  assert.equal(typed('/text body, dropcap, size:20\nOne', 'One\n\nTwo'), '/text body, dropcap, size:20\nOne\n\n/text body, size:20\nTwo');
+  assert.equal(typed('/text headline\nOne', 'One\n\nTwo'), '/text headline\nOne\n\nTwo');
+});
+
+test('emptying a block removes its /text line', () => {
+  const note = parseNote('One\n\n/text quote\nTwo\n\nThree');
+  const id = ids(note)[1];
+  const settled = settleNote(applyOp(note, { type: 'text', id, text: '' }), id);
+  assert.deepEqual(settled.blocks.map((b) => [b.text, b.attrsLine]), [['One', ''], ['Three', '']]);
+});
+
+test('a new look on a paragraph that holds a blank line keeps its /text line', () => {
+  const note = parseNote('/text quote, color:rust\nStone.\n\nTail.');
+  const [id] = ids(note);
+  const typed = applyOp(note, { type: 'text', id, text: 'Stone.\n\nMore' });
+  const next = applyOp(typed, { type: 'blockAttrs', id, patch: { align: 'center' } });
+  assert.equal(joinNote(next), '/text quote, color:rust, align:center\nStone.\n\nMore\n\nTail.');
+});
+
+const WRAPPED = '![a :: col:4, span:3, wrap:box](u)';
+
+test('nothing new goes between a wrapped picture and its paragraph', () => {
+  const note = parseNote(`One.\n\n${WRAPPED}\n\nTwo.\n\n![b](v)\n\nThree.`);
+  const [, picture, two, , three] = ids(note);
+  assert.equal(freePlace(note, two), picture);
+  assert.equal(freePlace(note, three), three);
+  assert.equal(freePlace(note, null), null);
+});
+
+test('large words change, move past whole paragraphs, and go', () => {
+  const raw = `# T\n/clip SEA\n/punch LIGHT\n\nOne.\n\n${WRAPPED}\n\nTwo.`;
+  const note = parseNote(raw);
+  assert.equal(joinNote(applyOp(note, { type: 'mask', ref: 'top:1', words: 'DARK :: x' })), raw.replace('LIGHT', 'DARK x'));
+  assert.equal(joinNote(applyOp(note, { type: 'mask', ref: 'top:0', patch: { fill: ['rust'] } })), raw.replace('SEA', 'SEA :: fill:rust'));
+  assert.equal(joinNote(applyOp(note, { type: 'removeMask', ref: 'top:0' })), raw.replace('/clip SEA\n', ''));
+
+  let moved = applyOp(note, { type: 'moveMask', ref: 'top:0', by: 1 });
+  const step = (by: 1 | -1) => (moved = applyOp(moved, { type: 'moveMask', ref: moved.blocks.find((b) => b.kind === 'mask')!.id, by }));
+  const first = `# T\n/punch LIGHT\n\nOne.\n\n/clip SEA :: here\n\n${WRAPPED}\n\nTwo.`;
+  assert.equal(joinNote(moved), first);
+  assert.deepEqual(parseMoteMarkdown(first).clippedSections.map(({ text }) => text), ['LIGHT']);
+  assert.match(joinNote(step(1)), /Two\.\n\n\/clip SEA :: here$/);
+  assert.equal(joinNote(step(-1)).trimEnd(), first);
+  assert.match(joinNote(step(-1)), /\/clip SEA :: here\n\nOne\./);
+  assert.equal(joinNote(step(-1)), joinNote(moved));
+  assert.ok(!joinNote(applyOp(moved, { type: 'removeMask', ref: moved.blocks[0].id })).includes('SEA'));
+  assert.equal(parseMoteMarkdown('/clip A :: B').clippedSections[0].text, 'A :: B');
+});

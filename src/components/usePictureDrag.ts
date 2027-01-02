@@ -1,0 +1,321 @@
+import { RefObject, useEffect, useEffectEvent, useRef } from 'react';
+import { AttrPatch } from '../utils/attrs';
+import { vibrate } from '../utils/haptics';
+import { Note, NoteOp, applyOp } from '../utils/noteModel';
+import { Anchor, COLUMNS, GAP, Grid, Place, ROW, Rect, anchorFor, placeFor, rectFor } from '../utils/pageGrid';
+import { placePatch, zoomText } from '../utils/pictureMenus';
+import { Picture, readPicture } from '../utils/pictures';
+import { pictureAt, pictureBehind } from './pageTargets';
+import { CLICK_MS, HOLD_SLOP } from './useHold';
+
+const EDGE = 84; // Dragging this close to the top or bottom scrolls the page
+const SCROLL_STEP = 7;
+
+/** crop and zoom work on the picture inside its frame, the others on the frame. */
+type DragMode = 'move' | 'left' | 'right' | 'crop' | 'zoom';
+
+interface Drag {
+  id: string;
+  mode: DragMode;
+  picture: Picture;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  pointerId: number;
+  second: { id: number; startX: number; startY: number; x: number; y: number } | null; // For pinching
+  frame: DOMRect;
+  before: AttrPatch; // What was changed before a finger was added or lifted
+  /** Set once the finger has moved far enough. */
+  started: { rect: Rect; anchors: Anchor[]; anchor: Anchor; anchorId: string | null; scroll: number } | null;
+  ops: NoteOp[] | null;
+  key: string;
+}
+
+/** The grid to draw while a picture moves, in page coordinates. */
+export interface GridGuide {
+  left: number;
+  top: number;
+  width: number;
+  isLeaving?: boolean;
+}
+
+interface PictureDragOptions {
+  note: Note;
+  selectedId: string | null;
+  insideId: string | null; // The picture that is being moved inside its frame
+  isHeld: () => boolean;
+  onPreview: (ops: NoteOp[] | null) => void;
+  onCommit: (ops: NoteOp[]) => void;
+  onGuide: (guide: GridGuide | null) => void;
+}
+
+const isInside = (mode: DragMode) => mode === 'crop' || mode === 'zoom';
+
+const px = (value: number) => Math.round(value * 100) / 100;
+
+/** Paragraphs as they lie without the dragged picture, so that it doesn't push its own target away. */
+export function measureAnchors(content: HTMLElement, withoutId?: string): Anchor[] {
+  const hidden = withoutId ? content.querySelector<HTMLElement>(`[data-block="${withoutId}"]`) : null;
+  if (hidden) hidden.style.display = 'none';
+  const origin = content.getBoundingClientRect();
+  const anchors = [...content.querySelectorAll<HTMLElement>('.mote-text[data-block]')].map((el) => {
+    const parts = el.getClientRects();
+    const [first, last] = [parts[0], parts[parts.length - 1]];
+    return { id: el.dataset.block!, left: first.left - origin.left, top: first.top - origin.top, width: first.width, bottom: last.bottom - origin.top };
+  });
+  if (hidden) hidden.style.display = '';
+  return anchors;
+}
+
+/** The first paragraph after a picture, which its place is counted from. */
+export function anchorIdOf(note: Note, id: string): string | null {
+  const index = note.blocks.findIndex((block) => block.id === id);
+  return note.blocks.slice(index + 1).find((block) => block.kind === 'text')?.id ?? null;
+}
+
+const gridOf = ({ width }: { width: number }): Grid => ({ width, gap: GAP, row: ROW });
+
+/** The grid lines where a picture is now. */
+export function guideAt(content: HTMLElement, note: Note, id: string): GridGuide {
+  const anchors = measureAnchors(content);
+  const anchor = anchors.find((a) => a.id === anchorIdOf(note, id)) ?? anchors[anchors.length - 1];
+  if (anchor) return { left: anchor.left, top: anchor.top, width: anchor.width };
+  const [origin, box] = [content, content.querySelector(`[data-block="${id}"]`)!.parentElement!].map((el) => el.getBoundingClientRect());
+  return { left: box.left - origin.left, top: box.top - origin.top, width: box.width };
+}
+
+/** The grid around a picture. In a row of columns, any paragraph is as wide as one of them. */
+export function gridAround(content: HTMLElement, id: string): Grid {
+  const parent = content.querySelector(`[data-block="${id}"]`)!.parentElement!;
+  const paragraph = parent.querySelector('.mote-text')?.getClientRects()[0];
+  return gridOf(paragraph ?? { width: parent.clientWidth });
+}
+
+/** The place after a resize. The other side of the picture stays where it is. */
+function resized(picture: Picture, rect: Rect, mode: DragMode, dx: number, dy: number, grid: Grid): Place {
+  const next = placeFor(
+    { x: rect.x + (mode === 'left' ? dx : 0), y: rect.y, width: rect.width + (mode === 'left' ? -dx : dx), height: rect.height + dy },
+    grid,
+    picture.snap
+  );
+  const place = { ...next, col: picture.col, down: picture.down };
+  if (mode === 'left') {
+    const end = picture.col + picture.span;
+    place.col = px(Math.min(next.col, end - 1));
+    place.span = px(end - place.col);
+  } else {
+    place.span = px(Math.min(next.span, COLUMNS + 1 - picture.col));
+  }
+  if (picture.round === 'full') place.rows = px(rectFor(place, grid).width / ROW);
+  return place;
+}
+
+/** Moving the picture inside its frame, in percent of what the frame hides or leaves empty. */
+function cropPatch(picture: Picture, frame: DOMRect, image: HTMLImageElement | null, dx: number, dy: number): AttrPatch {
+  if (!image?.naturalWidth) return {};
+  const fits = [frame.width / image.naturalWidth, frame.height / image.naturalHeight];
+  const scale = (picture.fit === 'contain' ? Math.min(...fits) : Math.max(...fits)) * picture.zoom;
+  const moved = (from: number, delta: number, hidden: number) => (Math.abs(hidden) < 1 ? from : Math.round(Math.min(100, Math.max(0, from - (delta / hidden) * 100))));
+  const x = moved(picture.crop.x, dx, image.naturalWidth * scale - frame.width);
+  const y = moved(picture.crop.y, dy, image.naturalHeight * scale - frame.height);
+  return x === picture.crop.x && y === picture.crop.y ? {} : { crop: `${x}/${y}` };
+}
+
+/** How much farther apart the two fingers are, or one finger from the middle of the frame. */
+function spread({ second, frame, startX, startY, x, y }: Drag): number {
+  const middle = { x: frame.left + frame.width / 2, y: frame.top + frame.height / 2 };
+  const [from, to] = second ? [{ x: second.startX, y: second.startY }, second] : [middle, middle];
+  return Math.hypot(x - to.x, y - to.y) / Math.max(1, Math.hypot(startX - from.x, startY - from.y));
+}
+
+/**
+ * Drags the selected picture and its corner handles with one finger or a mouse. The change is shown
+ * while the finger moves and saved once when it lifts. Tells whether
+ * the last press was a drag, and whether a press is on the picture now.
+ */
+export function usePictureDrag(
+  scroller: RefObject<HTMLElement | null>,
+  content: RefObject<HTMLElement | null>,
+  options: PictureDragOptions
+): { wasDragged: () => boolean; isPressed: () => boolean } {
+  const wasDragged = useRef(false);
+  const isPressed = useRef(false);
+
+  const begin = useEffectEvent((e: PointerEvent): Drag | null => {
+    const target = e.target as HTMLElement;
+    // Behind text, the selected picture is reached between the words
+    const behind = () => pictureAt(target) ?? pictureBehind(target, e.clientX, e.clientY);
+    const id = target.closest<HTMLElement>('[data-select]')?.dataset.select ?? (options.selectedId && behind() === options.selectedId ? options.selectedId : undefined);
+    const block = options.note.blocks.find((b) => b.id === id);
+    const picture = block && readPicture(block.text);
+    const frame = content.current?.querySelector(`[data-picture="${id}"]`)?.getBoundingClientRect();
+    if (!id || !picture || !frame) return null;
+    const handle = target.closest<HTMLElement>('[data-handle]')?.dataset.handle as DragMode | undefined;
+    const mode = options.insideId === id ? (handle ? 'zoom' : 'crop') : (handle ?? 'move');
+    return { id, mode, picture, frame, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, pointerId: e.pointerId, second: null, before: {}, started: null, ops: null, key: '' };
+  });
+
+  /** Goes on from what is shown, after a finger was added or lifted. */
+  const goOn = useEffectEvent((drag: Drag) => {
+    const op = drag.ops?.[0];
+    if (op?.type === 'blockAttrs') drag.before = op.patch;
+    const block = applyOp(options.note, { type: 'blockAttrs', id: drag.id, patch: drag.before }).blocks.find((b) => b.id === drag.id);
+    drag.picture = readPicture(block!.text)!;
+    [drag.startX, drag.startY] = [drag.x, drag.y];
+    if (drag.started) drag.started.scroll = scroller.current!.scrollTop;
+  });
+
+  const start = useEffectEvent((drag: Drag) => {
+    const inner = content.current!;
+    const origin = inner.getBoundingClientRect();
+    const anchors = measureAnchors(inner, drag.id);
+    const anchorId = anchorIdOf(options.note, drag.id);
+    const { left, top, width } = inner.querySelector(`[data-block="${drag.id}"]`)!.parentElement!.getBoundingClientRect();
+    const alone = { id: '', left: left - origin.left, top: top - origin.top, width, bottom: top - origin.top };
+    const anchor = anchors.find((a) => a.id === anchorId) ?? anchors[anchors.length - 1] ?? alone;
+    const rect = { x: drag.frame.left - origin.left, y: drag.frame.top - origin.top, width: drag.frame.width, height: drag.frame.height };
+    drag.started = { rect, anchors, anchor, anchorId, scroll: scroller.current!.scrollTop };
+    wasDragged.current = true;
+  });
+
+  const opsFor = (drag: Drag): { ops: NoteOp[]; anchor: Anchor } => {
+    const { rect, anchors, anchor, anchorId, scroll } = drag.started!;
+    const { id, mode, picture, before } = drag;
+    const [dx, dy] = [drag.x - drag.startX, drag.y - drag.startY + scroller.current!.scrollTop - scroll];
+    const patch = (attrs: AttrPatch): NoteOp => ({ type: 'blockAttrs', id, patch: attrs });
+
+    if (isInside(mode)) {
+      const image = content.current!.querySelector<HTMLImageElement>(`[data-picture="${id}"] img`);
+      const { second, frame } = drag;
+      if (mode === 'crop' && !second) return { ops: [patch({ ...before, ...cropPatch(picture, frame, image, dx, dy) })], anchor };
+      const zoom = zoomText(picture.zoom * spread(drag));
+      const moved = second && [(dx + second.x - second.startX) / 2, (dy + second.y - second.startY) / 2];
+      const crop = moved ? cropPatch({ ...picture, zoom: Number(zoom ?? 1) }, frame, image, moved[0], moved[1]) : {};
+      return { ops: [patch({ ...before, zoom, ...crop })], anchor };
+    }
+    if (mode !== 'move') {
+      const local = { ...rect, x: rect.x - anchor.left, y: picture.down * ROW };
+      return { ops: [patch(placePatch(resized(picture, local, mode, dx, dy, gridOf(anchor))))], anchor };
+    }
+
+    const [left, top] = [rect.x + dx, rect.y + dy];
+    const found = anchorFor(anchors, left + rect.width / 2, top);
+    const near = found ?? anchors[anchors.length - 1] ?? anchor;
+    const place = placeFor({ ...rect, x: left - near.left, y: found ? top - near.top : 0 }, gridOf(near), picture.snap);
+    // Moving never changes the size, except to say how tall the picture is
+    place.span = picture.span;
+    place.rows = picture.rows ?? place.rows;
+    place.col = px(Math.min(place.col, COLUMNS + 1 - place.span));
+    const ops: NoteOp[] = [patch(placePatch(place))];
+    if (anchors.length > 0 && (found?.id ?? null) !== anchorId) ops.unshift({ type: 'move', id, beforeId: found?.id ?? null });
+    return { ops, anchor: near };
+  };
+
+  const update = useEffectEvent((drag: Drag) => {
+    const { ops, anchor } = opsFor(drag);
+    const key = JSON.stringify(ops);
+    if (key === drag.key) return;
+    if (drag.key && drag.picture.snap && !isInside(drag.mode)) vibrate(8);
+    drag.key = key;
+    drag.ops = ops;
+    options.onPreview(ops);
+    if (!isInside(drag.mode)) options.onGuide(drag.picture.snap ? { left: anchor.left, top: anchor.top, width: anchor.width } : null);
+  });
+
+  const finish = useEffectEvent((drag: Drag, isDone: boolean) => {
+    if (!drag.started) return;
+    options.onGuide(null);
+    if (isDone && drag.ops) options.onCommit(drag.ops);
+    else options.onPreview(null);
+  });
+  const isHeld = useEffectEvent(options.isHeld);
+
+  useEffect(() => {
+    const page = scroller.current;
+    if (!page) return;
+    let drag: Drag | null = null;
+    let frame = 0;
+    let forget = 0;
+
+    const scrollNearEdge = () => {
+      if (!drag?.started) return;
+      const { top, bottom } = page.getBoundingClientRect();
+      const direction = drag.y < top + EDGE ? -1 : drag.y > bottom - EDGE ? 1 : 0;
+      if (direction && !isInside(drag.mode)) {
+        page.scrollBy(0, direction * SCROLL_STEP);
+        update(drag);
+      }
+      frame = requestAnimationFrame(scrollNearEdge);
+    };
+    const begins = (now: Drag) => {
+      // The picture may move to another place in the page, so something that stays has to listen
+      page.setPointerCapture(now.pointerId);
+      start(now);
+      frame = requestAnimationFrame(scrollNearEdge);
+    };
+    const down = (e: PointerEvent) => {
+      const isExtra = drag !== null && (!e.isPrimary || drag.started !== null);
+      if (isExtra && drag && isInside(drag.mode) && !drag.second && !isHeld()) {
+        const [x, y] = [e.clientX, e.clientY];
+        goOn(drag);
+        drag.second = { id: e.pointerId, startX: x, startY: y, x, y };
+        page.setPointerCapture(e.pointerId);
+        if (!drag.started) begins(drag);
+      }
+      if (isExtra || !e.isPrimary || e.button !== 0) return;
+      clearTimeout(forget);
+      wasDragged.current = false;
+      drag = begin(e);
+      isPressed.current = drag !== null;
+    };
+    const move = (e: PointerEvent) => {
+      const finger = e.pointerId === drag?.pointerId ? drag : e.pointerId === drag?.second?.id ? drag.second : null;
+      if (!drag || !finger || isHeld()) return;
+      [finger.x, finger.y] = [e.clientX, e.clientY];
+      if (!drag.started) {
+        if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) <= HOLD_SLOP) return;
+        begins(drag);
+      }
+      update(drag);
+    };
+    // The page may not scroll under the picture
+    const keepStill = (e: TouchEvent) => {
+      if (drag && e.cancelable) e.preventDefault();
+    };
+    const up = (e: PointerEvent) => {
+      if (!drag) return;
+      const { second } = drag;
+      if (second && (e.pointerId === second.id || e.pointerId === drag.pointerId)) {
+        // One of two fingers: the other one goes on moving the picture
+        if (e.pointerId === drag.pointerId) [drag.pointerId, drag.x, drag.y] = [second.id, second.x, second.y];
+        goOn(drag);
+        drag.second = null;
+        drag.mode = 'crop';
+        return;
+      }
+      if (e.pointerId !== drag.pointerId) return;
+      cancelAnimationFrame(frame);
+      finish(drag, e.type === 'pointerup');
+      if (drag.started) forget = window.setTimeout(() => (wasDragged.current = false), CLICK_MS);
+      drag = null;
+      isPressed.current = false;
+    };
+
+    page.addEventListener('pointerdown', down);
+    page.addEventListener('touchmove', keepStill, { passive: false });
+    page.addEventListener('pointermove', move);
+    page.addEventListener('pointerup', up);
+    page.addEventListener('pointercancel', up);
+    return () => {
+      cancelAnimationFrame(frame);
+      page.removeEventListener('pointerdown', down);
+      page.removeEventListener('touchmove', keepStill);
+      page.removeEventListener('pointermove', move);
+      page.removeEventListener('pointerup', up);
+      page.removeEventListener('pointercancel', up);
+    };
+  }, [scroller, content]);
+
+  return { wasDragged: () => wasDragged.current, isPressed: () => isPressed.current };
+}
