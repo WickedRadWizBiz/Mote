@@ -2,12 +2,14 @@
  * What the dial offers for pictures, shapes, large words and the page, and what each choice changes.
  */
 
+import { angleLabel, angleText, turnedRect } from './angles';
 import { AttrPatch, attrList, attrMap } from './attrs';
-import { DialItem, DialMenu, DialResult, capital, fillLabel, none, round } from './dialMenus';
+import { ANGLE_KEY, AnglePart, DialItem, DialMenu, DialResult, capital, fillLabel, none, round } from './dialMenus';
 import { patchPictureLine } from './directives';
 import { LayoutName, layoutLabel, layoutOf } from './layouts';
 import { ClippedTextDirective } from './markdownParser';
 import { PagePlace, TextPlace, bandsForColumn, columnBox, columnsPerPage, pagePlaceFor, pageRect, PAGE } from './pageFlow';
+import { NoteOp } from './noteModel';
 import { COLUMNS, Grid, Place, ROW, Rect, placeFor, rectFor } from './pageGrid';
 import { Picture, SCRIMS, SHAPES, ShapeName, shapeUrl } from './pictures';
 
@@ -51,8 +53,8 @@ function placeOf(choice: PictureChoice): Place {
 }
 
 /** Whether a picture on a fixed page covers its columns from side to side, so that no text fits beside it. */
-function coversColumns(place: PagePlace, columns: string): boolean {
-  const rect = pageRect(place);
+function coversColumns(place: PagePlace, columns: string, turn: number): boolean {
+  const rect = turnedRect(pageRect(place), turn);
   return Array.from({ length: columnsPerPage(columns) }, (_, i) => i).every((column) => {
     const { width } = columnBox(column, columns);
     return bandsForColumn(column, columns, [{ page: 0, rect: { ...rect, y: 0, height: PAGE.height }, wrap: 'box' }])[0].left >= width;
@@ -71,7 +73,7 @@ function paperWrap(choice: PictureChoice & { paper: Paper }, wrap: Picture['wrap
   const place = shownPlace(choice);
   return {
     ops: [{ type: 'blockAttrs', id: choice.id, patch: { ...NO_LAYER, ...placePatch(place), wrap } }],
-    ...(coversColumns(place, choice.paper.columns) ? { notice: 'No room for text beside it. Make it narrower' } : {}),
+    ...(coversColumns(place, choice.paper.columns, choice.picture.turn) ? { notice: 'No room for text beside it. Make it narrower' } : {}),
   };
 }
 
@@ -114,6 +116,13 @@ export function snapPatch(choice: PictureChoice): AttrPatch {
   }
   return { snap: null, ...placePatch(placeFor(rectFor(placeOf(choice), choice.grid), choice.grid, true)) };
 }
+
+/** Which parts of a picture can turn: a shape has no inside, and from edge to edge the frame stays as it is. */
+export const pictureParts = ({ shape, bleed }: Picture): AnglePart[] => (shape ? (bleed ? [] : ['frame']) : bleed ? ['inside'] : ['frame', 'inside']);
+
+export const pictureAngle = (picture: Picture, part: AnglePart): number => picture[ANGLE_KEY[part]];
+
+export const turnPicture = (id: string, part: AnglePart, degrees: number): NoteOp => ({ type: 'blockAttrs', id, patch: { [ANGLE_KEY[part]]: angleText(degrees) } });
 
 const fitItem = ({ fit }: Picture): DialItem => ({
   id: 'fit',
@@ -172,8 +181,10 @@ function frameItem(picture: Picture): DialItem {
     label: 'Frame',
     value: isLine ? line : frame,
     options: [
-      ...(isLine ? [] : corners),
+      // Those in use are named above, which leaves room for the rest
+      ...(isLine ? [] : corners.filter(({ checked }) => picture.shape || !checked)),
       { id: 'line', label: isLine ? 'Thickness' : 'Line', value: line, stays: true },
+      ...(pictureParts(picture).length ? [{ id: 'angle', label: 'Angle', value: angleLabel(picture.turn || picture.tilt) }] : []),
       { id: 'snap', label: 'Snap', value: picture.snap ? 'On' : 'Off' },
       ...(picture.shape ? [] : [{ id: 'scrim', label: 'Soft edge', value: picture.scrim ? SCRIM_LABELS[picture.scrim] : 'Off', stays: true }]),
     ],
@@ -272,6 +283,8 @@ export function pickPicture(choice: PictureChoice, item: string, option: string)
       return patch({ line: picture.line ? null : '2' });
     case 'frame/scrim':
       return patch({ scrim: nextScrim(picture) });
+    case 'frame/angle':
+      return { command: 'angle' };
     case 'frame/snap':
       return { command: 'snap' };
     case 'shape/box':

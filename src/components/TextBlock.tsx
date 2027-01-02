@@ -7,6 +7,7 @@ import { getHeadingLevel } from '../utils/inlineMarkdown';
 import { ResolvedText } from '../utils/styles';
 import { EditableParagraph } from './EditableParagraph';
 import { FlowText } from './SectionFlow';
+import { TurnedText } from './TurnedText';
 
 interface TextBlockProps {
   id: string;
@@ -53,7 +54,12 @@ function flowStyle(look: ResolvedText, isHeading: boolean, { isIndented, spaceBe
 
 export const TextBlock: React.FC<TextBlockProps> = ({ id, text, look, hasDropCap, isLoose, isFogged, flow, drift, onTextChange, onDone }) => {
   const isMoving = drift.dx !== 0 || drift.dy !== 0;
-  return (
+  const isTurned = look.turn !== 0 || look.tilt !== 0;
+  const outer = {
+    marginBottom: look.style ? SPACE_BELOW[look.style] : undefined,
+    ...(flow ? flowStyle(look, getHeadingLevel(text) > 0, flow) : {}),
+  };
+  const paragraph = (
     <EditableParagraph
       data-block={id}
       data-cap={flow?.hasCap || undefined}
@@ -75,10 +81,18 @@ export const TextBlock: React.FC<TextBlockProps> = ({ id, text, look, hasDropCap
         textAlign: look.align,
         hyphens: isLoose && look.style !== 'headline' ? 'auto' : undefined,
         color: look.color === 'ink' ? undefined : `var(--swatch-${look.color})`,
-        marginBottom: look.style ? SPACE_BELOW[look.style] : undefined,
         transform: isMoving ? `translate3d(${drift.dx}px, ${drift.dy}px, 0)` : undefined,
-        ...(flow ? flowStyle(look, getHeadingLevel(text) > 0, flow) : {}),
+        ...outer,
+        // The space below belongs to the straight box around it
+        ...(isTurned ? { marginBottom: 0, breakInside: undefined } : {}),
       }}
     />
+  );
+  if (!isTurned) return paragraph;
+  const { marginBottom, breakAfter } = outer as React.CSSProperties;
+  return (
+    <TurnedText turn={look.turn} tilt={look.tilt} isOnPage={flow !== undefined} style={{ marginBottom, breakAfter, '--below': `${marginBottom ?? 0}px` } as React.CSSProperties}>
+      {paragraph}
+    </TurnedText>
   );
 };

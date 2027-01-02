@@ -321,3 +321,15 @@ test('an opener makes its picture smaller when that keeps a short article on one
   const sentence = 'The morning sun creeps over the ledge and the page is quiet again. ';
   assert.ok(rowsWith(sentence.repeat(7)) < rowsWith(sentence.repeat(60)));
 });
+
+test('layouts leave the angles of a person alone', () => {
+  const raw = `# T\n\nBy Me\n\n/text turn:-3\n${LONG}\n\n${photo('A', 'turn:-8')}\n\n${LONG} And [every evening :: turn:-7].\n\n${photo('B', 'tilt:12')}\n\n${LONG}`;
+  for (const { id } of LAYOUTS) {
+    let note = applyLayout(parseNote(raw), 0, id, {}).note;
+    for (let i = 0; i < 2; i++) {
+      const laid = joinNote(note);
+      for (const angle of [/\/text .*turn:-3/, /!\[A ::.*turn:-8/, /\[every evening :: turn:-7\]/, /!\[B ::.*tilt:12/]) assert.match(laid, angle, id);
+      note = applyLayout(note, 0, 'story', {}).note; // And another one after it
+    }
+  }
+});

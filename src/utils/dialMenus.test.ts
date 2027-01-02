@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  Scope, TextChoice, dragSpacing, fillLabel, liveText, pickText, scopeLabel, setTextFills, shiftAlign, spacingFor, textFills, textMenu,
+  AnglePart, Scope, TextChoice, dragSpacing, fillLabel, hasAngleParts, liveText, pickText, scopeLabel, setTextFills, shiftAlign, spacingFor, textAngle, textFills, textMenu, turnText,
 } from './dialMenus';
 import { parseMoteMarkdown } from './markdownParser';
 import { NoteOp, applyOp, joinNote, parseNote } from './noteModel';
@@ -115,4 +115,34 @@ test('two fingers move the alignment one place at a time', () => {
   assert.deepEqual([1, 2, -1, -2].map((n) => shift('One', n)), ['center', 'right', 'center', 'left']);
   assert.deepEqual(shiftAlign(choose('One', 'paragraph'), 0).ops, []);
   assert.equal(after('One', shiftAlign(choose('One', 'paragraph'), 2).ops), '/text align:right\nOne');
+});
+
+test('angles are set on the paragraph with or in its frame, and on words', () => {
+  const turned = (raw: string, scope: Scope, part: AnglePart, degrees: number, start = 0, end?: number) => after(raw, [turnText(choose(raw, scope, start, end), part, degrees)]);
+  assert.equal(turned('Space.', 'paragraph', 'frame', -4), '/text turn:-4\nSpace.');
+  assert.equal(turned('/text quote, turn:-4\nSpace.', 'paragraph', 'inside', 7.34), '/text quote, turn:-4, tilt:7.3\nSpace.');
+  assert.equal(turned('/text turn:-4\nSpace.', 'paragraph', 'frame', 0), 'Space.');
+  assert.equal(turned('Every single evening.', 'word', 'frame', -8, 5, 12), 'Every [single :: turn:-8] evening.'); // Not the space before it
+  assert.equal(textAngle(choose('/text turn:-4, tilt:9\nSpace.', 'paragraph'), 'inside'), 9);
+  assert.deepEqual([hasAngleParts(choose('Space.', 'paragraph')), hasAngleParts(choose('Space.', 'word'))], [true, false]);
+});
+
+test('words that were turned together turn on together', () => {
+  const raw = 'Every [single evening :: turn:-8] it does.';
+  assert.equal(textAngle(choose(raw, 'word', 6, 12), 'frame'), -8);
+  assert.equal(after(raw, [turnText(choose(raw, 'word', 6, 12), 'frame', 15)]), 'Every [single evening :: turn:15] it does.');
+  assert.equal(after(raw, [turnText(choose(raw, 'word', 13, 20), 'frame', 0)]), 'Every single evening it does.');
+});
+
+test('Angle is on the dial for words and paragraphs, but not for all text of a style', () => {
+  const options = (scope: Scope) => textMenu(choose('/text turn:-4\nSpace here.', scope)).items.find(({ id }) => id === 'align')!.options!;
+  assert.equal(options('paragraph').find(({ id }) => id === 'angle')!.value, '−4°');
+  assert.ok(options('word').some(({ id }) => id === 'angle'));
+  assert.ok(!options('all').some(({ id }) => id === 'angle'));
+  assert.deepEqual(pickText(choose('Space.', 'paragraph'), 'align', 'angle'), { command: 'angle' });
+});
+
+test('Clear makes the text straight, another style leaves it as it stands', () => {
+  assert.equal(picked('/text quote, turn:-4, tilt:3\nSpace [was :: turn:8] here.', 'paragraph', 'effects/clear'), '/text quote\nSpace was here.');
+  assert.match(picked('/text quote, turn:-4\nSpace.', 'paragraph', 'style/caption'), /^\/text caption, turn:-4\n/);
 });

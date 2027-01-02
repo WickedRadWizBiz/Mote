@@ -400,3 +400,17 @@ test('taking a page line out never runs a paragraph into another line', () => {
   const broken = applyOp(late, { type: 'breakSection', beforeId: late.blocks[0].id, attrs: 'columns:1' });
   assert.deepEqual(texts(broken), ['One.', 'Two.', 'Three.']);
 });
+
+test('an angle belongs to one paragraph, not to those that are split off', () => {
+  const note = parseNote('/text turn:-4, tilt:3, align:left\nOne two');
+  const split = joinNote(applyOp(note, { type: 'split', id: note.blocks[0].id, at: 3 }));
+  assert.match(split, /^\/text turn:-4, tilt:3, align:left\nOne\s+\/text align:left\n ?two$/);
+  const typed = applyOp(note, { type: 'text', id: note.blocks[0].id, text: 'One\n\ntwo' });
+  assert.equal((joinNote(settleNote(typed, typed.blocks[0].id)).match(/turn:/g) ?? []).length, 1);
+});
+
+test('angles are read as part of the look, and a line with nothing else than one is no text', () => {
+  const [block] = parseNote('/text turn:-4\nWords').blocks;
+  assert.deepEqual([block.attrsLine.trim(), block.text], ['/text turn:-4', 'Words']);
+  assert.equal(joinNote(parseNote('/text turn:-4\nWords')), '/text turn:-4\nWords');
+});

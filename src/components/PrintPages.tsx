@@ -10,6 +10,7 @@ import { SolarPalette } from '../utils/solarMath';
 import { Photos } from '../utils/usePhotos';
 import { cleanCopy, copyPage } from './PageWindow';
 import { pageTheme, pageVariables } from './pageVariables';
+import { layTurned, layWords } from './turnedText';
 
 interface PrintPagesProps {
   content: RefObject<HTMLElement | null>;
@@ -20,6 +21,7 @@ interface PrintPagesProps {
 // 96 pixels are one inch
 const PAPER = `@page { size: ${PAGE.width / 96}in ${PAGE.height / 96}in; margin: 0 }`;
 const SCROLLING = '@page { margin: 16mm 14mm }';
+const SCROLLING_WIDTH = '182mm'; // What that leaves of A4, the narrower one of the usual sizes
 
 function copyScrolling(content: HTMLElement): HTMLElement {
   const copy = content.cloneNode(true) as HTMLElement;
@@ -35,7 +37,15 @@ export const PrintPages: React.FC<PrintPagesProps> = ({ content, palette, photos
 
   useLayoutEffect(() => {
     const strip = content.current!.querySelector<HTMLElement>('[data-strip]');
-    if (!strip) return ref.current!.replaceChildren(copyScrolling(content.current!));
+    if (!strip) {
+      ref.current!.replaceChildren(copyScrolling(content.current!));
+      // Turned text has the room of the screen until it is measured on paper
+      ref.current!.style.width = SCROLLING_WIDTH;
+      layWords(ref.current!);
+      ref.current!.querySelectorAll<HTMLElement>('.turned-text').forEach(layTurned);
+      ref.current!.style.width = '';
+      return;
+    }
     const pages = Array.from(strip.querySelectorAll('[data-paper]'), (_, i) => {
       const page = document.createElement('div');
       page.className = 'print-page';

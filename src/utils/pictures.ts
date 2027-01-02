@@ -2,6 +2,7 @@
  * Reads the attributes of a picture line. Older keys (under, dim, blur, blend...) keep their meaning.
  */
 
+import { readAngle } from './angles';
 import { attrList, attrMap } from './attrs';
 import { hasPlace, parsePictureLine } from './directives';
 import { LayerAsset, parseImageDirective } from './markdownParser';
@@ -36,12 +37,17 @@ export interface Picture {
   line: number;
   snap: boolean;
   bleed: boolean;
+  turn: number; // Of the frame with everything in it, degrees
+  tilt: number; // Of the picture in its frame
   scrim: Scrim | null;
   dim: number;
   blur: number;
   blend: LayerAsset['blendMode'];
   fills: string[]; // Layers over the picture or in the shape, bottom first
 }
+
+/** So many columns the straight frame of a turned picture may reach past the grid. */
+export const PAST_GRID = 1;
 
 const PHOTO_URL = /^photo:([\w-]+)$/;
 
@@ -74,6 +80,8 @@ export function readPicture(line: string): Picture | null {
   const percent = (value: number) => (Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 50);
   const span = number('span', 6, 0.5, 6);
   const shape = shapeOf(parts.url);
+  const turn = asset.bleed ? 0 : readAngle(attrs.get('turn')); // From edge to edge there is nothing to turn
+  const past = turn ? PAST_GRID : 0;
   const isRound = attrs.has('round') ? attrs.get('round') === 'full' : shape === 'circle';
 
   return {
@@ -82,7 +90,7 @@ export function readPicture(line: string): Picture | null {
     shape,
     layer: asset.plane === -1 ? 'under' : asset.plane === 1 ? 'over' : 'text',
     placed: hasPlace(parts.attrs),
-    col: number('col', 1, 1, 7 - span),
+    col: number('col', 1, 1 - past, 7 + past - span),
     span,
     rows: attrs.has('rows') || shape ? number('rows', 10, 1, 200) : null,
     down: number('down', 0, 0, 500),
@@ -96,6 +104,8 @@ export function readPicture(line: string): Picture | null {
     line: number('line', shape === 'line' ? 2 : 0, 0, 24),
     snap: attrs.get('snap') !== 'off',
     bleed: asset.bleed,
+    turn,
+    tilt: shape ? 0 : readAngle(attrs.get('tilt')),
     scrim: SCRIMS.find((name) => name === attrs.get('scrim')) ?? null,
     dim: asset.dim,
     blur: asset.blur,

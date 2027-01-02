@@ -13,6 +13,7 @@ import { TextRange, getSentenceAtOffset, getWordAtOffset } from '../utils/textSe
 import { PAGE_GRID } from '../utils/pageFlow';
 import { hasDropCap } from './PageFlow';
 import { Spot, placeOnPaper } from './pagePlaces';
+import { angleAt, whileStraight } from './turnedText';
 import { gridAround } from './usePictureDrag';
 
 const WORD_SLOP = 6;
@@ -76,7 +77,11 @@ function drawBoxes(range: Range | null): void {
   const boxes = document.createElement('div');
   boxes.className = 'mote-choice-boxes';
   boxes.ariaHidden = 'true';
-  for (const { left, top, width, height } of range.getClientRects()) {
+  const el = textAt(range.startContainer.parentElement)!;
+  // Around a turned paragraph they turn with it
+  const [lines, about] = whileStraight(el, 0, 0, (_x, _y, middle) => [[...range.getClientRects()], middle] as const);
+  Object.assign(boxes.style, { position: 'absolute', inset: '0', pointerEvents: 'none', rotate: `${angleAt(el)}deg`, transformOrigin: `${about.x - origin.left}px ${about.y - origin.top}px` });
+  for (const { left, top, width, height } of lines) {
     const box = document.createElement('span');
     Object.assign(box.style, { left: `${left - origin.left}px`, top: `${top - origin.top}px`, width: `${width}px`, height: `${height}px` });
     boxes.append(box);
@@ -94,7 +99,7 @@ function selectedRange(): Range | null {
 export function selectionAt(el: HTMLElement, x: number, y: number): Range | null {
   const range = selectedRange();
   if (!range || range.collapsed || !el.contains(range.commonAncestorContainer)) return null;
-  const isInside = [...range.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+  const isInside = whileStraight(el, x, y, (px, py) => [...range.getClientRects()].some((r) => px >= r.left && px <= r.right && py >= r.top && py <= r.bottom));
   return isInside ? range : null;
 }
 
@@ -113,8 +118,9 @@ export function wordTarget(el: HTMLElement, x: number, y: number): TextTarget | 
   if (offset === null) return null;
   const word = getWordAtOffset(plainText(readParagraphText(el)), toVisibleOffset(el, offset));
   if (!word.text) return null;
-  const rects = visibleRange(el, word.start, word.end)?.getClientRects() ?? [];
-  return [...rects].some((r) => covers(r, x, y)) ? textTarget(el, 'word', word) : null;
+  const range = visibleRange(el, word.start, word.end);
+  const isOnWord = range && whileStraight(el, x, y, (px, py) => [...range.getClientRects()].some((r) => covers(r, px, py)));
+  return isOnWord ? textTarget(el, 'word', word) : null;
 }
 
 /** The selected text, named by what it covers. */

@@ -7,7 +7,7 @@ import React, { RefObject, useLayoutEffect, useRef } from 'react';
 import { PAGE } from '../utils/pageFlow';
 
 const WORK = '[data-select], [data-grid], [data-slot], .paper-shadow, .paper-empty, .picture-missing button';
-const WORK_ATTRIBUTES = ['contenteditable', 'data-editing', 'data-block', 'data-picture', 'data-mask', 'data-paper', 'data-flow', 'data-section-flow', 'data-loose', 'data-cap', 'tabindex', 'role'];
+const WORK_ATTRIBUTES = ['contenteditable', 'data-editing', 'data-block', 'data-picture', 'data-mask', 'data-paper', 'data-flow', 'data-section-flow', 'data-on-page', 'data-loose', 'data-cap', 'tabindex', 'role'];
 
 /** Takes everything off a copy that belongs to working on the page. */
 export function cleanCopy(copy: HTMLElement): void {
@@ -22,8 +22,10 @@ export function copyPage(strip: HTMLElement, page: number): HTMLElement {
   for (const el of strip.children as HTMLCollectionOf<HTMLElement>) {
     const isPaper = el === paper;
     const isText = el.dataset.sectionFlow === paper.dataset.section;
+    const { onPage } = el.dataset; // A turned picture may reach past its page, but it is only seen on its own
     const left = parseFloat(el.style.left) || 0;
-    const isOnPage = !el.dataset.paper && !el.dataset.sectionFlow && left < (page + 1) * PAGE.width && left + (parseFloat(el.style.width) || PAGE.width) > page * PAGE.width;
+    const isHere = left < (page + 1) * PAGE.width && left + (parseFloat(el.style.width) || PAGE.width) > page * PAGE.width;
+    const isOnPage = !el.dataset.paper && !el.dataset.sectionFlow && (onPage === undefined ? isHere : onPage === String(page));
     if (isPaper || isText || isOnPage) copy.append(el.cloneNode(true));
   }
   cleanCopy(copy);
@@ -34,6 +36,8 @@ export function copyPage(strip: HTMLElement, page: number): HTMLElement {
     Object.assign(style, { left: `${parseFloat(style.left) - left}px`, width: `${parseFloat(style.width) + left + right}px` });
     for (const name of ['--cut-left', '--cut-right']) style.removeProperty(name);
   }
+  // The window or the paper cuts what is left of a turned picture
+  for (const { style } of copy.querySelectorAll<HTMLElement>('.picture-frame')) style.removeProperty('clip-path');
   // The whole page, not the part of it that is shown on the screen
   const own = copy.querySelector<HTMLElement>('.paper')!;
   Object.assign(own.style, { left: `${page * PAGE.width}px`, width: `${PAGE.width}px` });

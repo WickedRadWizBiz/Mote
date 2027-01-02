@@ -50,3 +50,9 @@ test('text in columns is not justified, unless the note or the paragraph says so
   assert.equal(aligned('/text body, align:justify\n', true), 'justify');
   assert.equal(aligned('', true, 'align:justify'), 'justify');
 });
+
+test('angles are those of the block and never of its style', () => {
+  const look = resolveText(styleSheet([{ style: 'quote', attrs: 'size:34, turn:20' }]), '/text quote, tilt:-7.25\n');
+  assert.deepEqual([look.turn, look.tilt], [0, -7.2]);
+  assert.deepEqual([resolveText(styleSheet([]), '').turn, resolveText(styleSheet([]), '/text turn:odd').turn], [0, 0]);
+});

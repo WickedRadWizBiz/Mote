@@ -135,6 +135,9 @@ export function reconcile(prev: Block[], next: Block[]): Block[] {
   return next.map((block, i) => ({ ...block, id: ids[i] || newId() }));
 }
 
+/** What belongs to one paragraph only, and not to those that are split off from it. */
+const OWN_LOOK: AttrPatch = { dropcap: null, turn: null, tilt: null };
+
 const indexOf = (note: Note, id: string) => note.blocks.findIndex((block) => block.id === id);
 
 function updateBlock(note: Note, id: string, update: (block: Block) => Block): Note {
@@ -465,9 +468,9 @@ function splitText(note: Note, id: string, at: number): Note {
   if (block?.kind !== 'text') return note;
   const length = plainText(block.text).length;
   const { style } = parseTextLine(block.attrsLine);
-  // What stands out is followed by plain text, and a drop cap starts one paragraph only
+  // What stands out is followed by plain text
   const isOver = style === 'headline' || style === 'byline' || (at >= length && style !== null && style !== 'body');
-  const attrsLine = !block.attrsLine || isOver ? '' : patchTextLine(block.attrsLine, { dropcap: null });
+  const attrsLine = !block.attrsLine || isOver ? '' : patchTextLine(block.attrsLine, OWN_LOOK);
   const put = (parts: Block[]): Note => ({
     blocks: [...note.blocks.slice(0, index), ...parts, ...note.blocks.slice(index + 1)],
     gaps: [...note.gaps.slice(0, index + 1), '\n\n', ...note.gaps.slice(index + 1)],
@@ -521,7 +524,7 @@ export function settleNote(from: Note, id: string, isTyping?: boolean): Note {
   if (extra <= 0 || style === 'headline' || style === 'byline' || (style !== 'body' && readMark(raw) !== null)) return next;
 
   const first = indexOf(note, id);
-  const attrsLine = patchTextLine(block.attrsLine, { dropcap: null }); // A drop cap starts one paragraph only
+  const attrsLine = patchTextLine(block.attrsLine, OWN_LOOK);
   const blocks = next.blocks.map((b, i) =>
     i > first && i <= first + extra && b.kind === 'text' && !b.attrsLine && !getHeadingLevel(b.text) ? { ...b, attrsLine } : b
   );

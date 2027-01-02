@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { readParagraphText, rewriteParagraph, textRange, writeParagraphText } from '../utils/editableText';
 import { changeEnd } from '../utils/noteHistory';
+import { layWords } from './turnedText';
 
 interface EditableParagraphProps
   extends Omit<React.HTMLAttributes<HTMLParagraphElement>, 'children' | 'contentEditable' | 'onInput'> {
@@ -88,9 +89,11 @@ export const EditableParagraph: React.FC<EditableParagraphProps> = ({
   // Runs after every render, but only touches the page when the text came from somewhere else
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || readParagraphText(el) === text) return;
+    if (!el) return;
+    if (readParagraphText(el) === text) return layWords(el); // Its look may be another
     const before = el.textContent ?? '';
     const isKept = rewriteParagraph(el, text);
+    layWords(el);
     // Undo while typing: go on where the change was
     if (!isKept && document.activeElement === el) selectText(el, changeEnd(before, el.textContent ?? ''));
   });
@@ -123,6 +126,7 @@ export const EditableParagraph: React.FC<EditableParagraphProps> = ({
           delete el.dataset.editing;
           el.removeAttribute('contenteditable');
           writeParagraphText(el, readParagraphText(el));
+          layWords(el);
           onDone(isGoingOn || (document.activeElement?.matches('.mote-text') ?? false));
         });
         onBlur?.(e);

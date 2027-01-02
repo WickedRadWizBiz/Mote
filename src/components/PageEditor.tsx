@@ -5,10 +5,11 @@
 
 import React, { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { DialCommand, capital, dragSpacing, setTextFills, shiftAlign, spacingFor, textFills } from '../utils/dialMenus';
+import { AnglePart, DialCommand, capital, dragSpacing, hasAngleParts, setTextFills, shiftAlign, spacingFor, textAngle, textFills, turnText } from '../utils/dialMenus';
 import { patchPictureLine } from '../utils/directives';
 import { readParagraphText, rewriteParagraph, sourceOffset, textOffset, textRange, visibleOffset, visibleRange } from '../utils/editableText';
 import { hasCover, noteTitle } from '../utils/folios';
+import { turnedRect } from '../utils/angles';
 import { LayoutName, Shapes, applyLayout, layoutLabel, layoutOf, needsPicture } from '../utils/layouts';
 import { vibrate } from '../utils/haptics';
 import { copyWords, readWords } from '../utils/clipboard';
@@ -20,14 +21,15 @@ import { PAGE, PAGE_GRID, freePlaceOnPage, pageRect } from '../utils/pageFlow';
 import { COLUMNS, GAP, Place, ROW } from '../utils/pageGrid';
 import { lineBeforeTurn, rememberTurn } from '../utils/pageTurns';
 import { savePhoto } from '../utils/photoStore';
-import { MASK_NAMES, newShape, paperPlace, pickPage, placePatch, readPage, shapePlace, snapPatch } from '../utils/pictureMenus';
-import { Picture, ShapeName, readPicture } from '../utils/pictures';
+import { MASK_NAMES, newShape, paperPlace, pickPage, pictureAngle, pictureParts, placePatch, readPage, shapePlace, snapPatch, turnPicture } from '../utils/pictureMenus';
+import { PAST_GRID, Picture, ShapeName, readPicture } from '../utils/pictures';
 import { copyRange, insertAt, plainText, removeRange, visibleAt } from '../utils/richText';
 import { RippleSource } from '../utils/rippleMath';
 import { SolarPalette, getAtmosphericPalette } from '../utils/solarMath';
 import { isDarkPage, styleSheet } from '../utils/styles';
 import { NoteEditor } from '../utils/useNote';
 import { usePhotos } from '../utils/usePhotos';
+import { AngleStrip } from './AngleStrip';
 import { Dial } from './Dial';
 import { beginEditing, endEditing, selectText } from './EditableParagraph';
 import { FillPanel, FillSubject } from './FillPanel';
@@ -60,6 +62,7 @@ import {
   wordTarget,
 } from './pageTargets';
 import { supportsFlow } from './supportsFlow';
+import { straightBox, textBox } from './turnedText';
 import { TAP_PAUSE_MS, useHints } from './useHints';
 import { HoldPress, useHold } from './useHold';
 import { useKeyboardInset } from './useKeyboardInset';
@@ -68,7 +71,7 @@ import { usePages } from './usePages';
 import { GridGuide, anchorIdOf, guideAt, measureAnchors, usePictureDrag } from './usePictureDrag';
 import { usePrint } from './usePrint';
 import { usePullDown } from './usePullDown';
-import { TextDrag, useTextDrag } from './useTextDrag';
+import { DragPill, TextDrag, useTextDrag } from './useTextDrag';
 import { useTextTaps } from './useTextTaps';
 import { useTouchText } from './useTouchText';
 import { useTypingView } from './useTypingView';
@@ -79,11 +82,18 @@ const PANEL_ROOM = 24;
 const ACTIONS_ROOM = 68; // A hint may stand above Cut, Copy and Paste
 const TYPING_ROOM = 8;
 const PANEL_PX = 420; // The fill panel, over fixed pages
+const STRIP_PX = 190; // The angle strip
 const MEDITATION_PX = 190; // Its words stand above the page
 const SETTLE_MS = 600;
 const NEW_TEXT = 'Begin writing here';
 
 const isMenuKey = (e: { key: string; shiftKey: boolean }) => e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey);
+
+/** What the angle strip turns. */
+interface Angling {
+  target: TextTarget | { kind: 'picture'; id: string };
+  part: AnglePart;
+}
 
 interface PageEditorProps {
   editor: NoteEditor;
@@ -135,6 +145,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   const [isCaretNew, setIsCaretNew] = useState(false); // Placed by a tap, with nothing typed yet
   const [hasActions, setHasActions] = useState(false);
   const [filling, setFilling] = useState<PageTarget | null>(null);
+  const [angling, setAngling] = useState<Angling | null>(null);
+  const [turnPill, setTurnPill] = useState<DragPill | null>(null);
   const [gridGuide, setGridGuide] = useState<GridGuide | null>(null);
   const [pageWidth, setPageWidth] = useState(0);
   const [isTopShown, setIsTopShown] = useState(false); // On a phone held sideways, where it is put away
@@ -172,6 +184,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     setSelected(null);
     setChosen(null);
     setFilling(null);
+    setAngling(null);
     setGridGuide(null);
   }
 
@@ -250,12 +263,12 @@ export const PageEditor: React.FC<PageEditorProps> = ({
 
   // -------------------------------------------------------------------------------------- Pictures
 
-  const columnWidthNow = () => contentRef.current?.querySelector('.mote-text')?.getClientRects()[0]?.width ?? pageWidth - 2 * pageSide;
+  const columnWidthNow = () => [...(contentRef.current?.querySelectorAll<HTMLElement>('.mote-text') ?? [])].map((el) => textBox(el).getClientRects()[0]?.width)[0] ?? pageWidth - 2 * pageSide;
 
   /** The place for something new on a fixed page: around the thumb, but over no other picture. */
   const paperSpot = ({ section, page: at, y }: Spot, place: Omit<Place, 'down'>, canShrink = false): Place => {
     const others = sections[section].blocks.flatMap((block) => (block.kind === 'picture' ? [readPicture(block.text)!] : [])).filter((other) => other.page === at);
-    const taken = others.map((other) => pageRect({ ...other, rows: other.rows ?? 10 }));
+    const taken = others.map((other) => turnedRect(pageRect({ ...other, rows: other.rows ?? 10 }), other.turn));
     return { ...freePlaceOnPage({ ...place, row: y / PAGE.row + 1 - place.rows / 2 }, taken, canShrink), down: 0, page: at };
   };
 
@@ -437,7 +450,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const choice = pictureChoiceOf(note, contentRef.current, id);
     if (choice?.paper) return nudgeOnPaper(paperPlace({ ...choice, paper: choice.paper }), id, dx, dy);
     const rows = picture.rows ?? Math.round((blockElement(id)?.offsetHeight ?? 240) / ROW);
-    const col = Math.min(COLUMNS + 1 - picture.span, Math.max(1, picture.col + dx));
+    const past = picture.turn ? PAST_GRID : 0;
+    const col = Math.min(COLUMNS + 1 + past - picture.span, Math.max(1 - past, picture.col + dx));
     const down = anchorIdOf(note, id) ? Math.max(0, picture.down + dy) : 0;
     patchPicture(id, placePatch({ col, span: picture.span, rows, down }));
   };
@@ -445,12 +459,13 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   /** On fixed pages, going on past the side of a page leads to the next one of its section. */
   const nudgeOnPaper = (place: ReturnType<typeof paperPlace>, id: string, dx: number, dy: number) => {
     const section = sectionOf(note, id);
-    const last = COLUMNS + 1 - place.span;
+    const past = pictureById(id)?.turn ? PAST_GRID : 0; // A turned one may reach past the margins
+    const [first, last] = [1 - past, COLUMNS + 1 + past - place.span];
     const [col, row] = [place.col + dx, place.row + dy];
-    const by = col < 1 ? -1 : col > last ? 1 : 0;
+    const by = col < first ? -1 : col > last ? 1 : 0;
     const to = place.page! + by;
     const isTurned = by !== 0 && to >= 1 && to <= pages.layouts[section].pages;
-    const at = isTurned ? { page: to, col: by > 0 ? 1 : last } : { col: Math.min(last, Math.max(1, col)) };
+    const at = isTurned ? { page: to, col: by > 0 ? 1 : COLUMNS + 1 - place.span } : { col: Math.min(last, Math.max(first, col)) };
     const next = { ...place, ...at, row: Math.min(PAGE.height / ROW + 1 - place.rows, Math.max(1, row)) };
     flushSync(() => patchPicture(id, placePatch(next)));
     // A picture from a column is another element now
@@ -494,19 +509,84 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     return [...new Map(all.map((picture) => [picture.url, picture])).values()].filter(({ url }) => photos.src(url));
   };
 
-  // What is being filled must not be under the panel
+  // ----------------------------------------------------------------------------------------- Angles
+
+  /** Starts with the part that is turned already. */
+  const openAngle = (picked: Angling['target']) => {
+    const target = picked.kind === 'text' ? widened(endTyping(picked)) : picked;
+    const now = target.kind === 'text' ? textChoiceOf(note, savedSheetOf(target.id), target)?.look : pictureById(target.id);
+    if (!now) return;
+    const isStraight = target.kind === 'picture' && !pictureParts(pictureById(target.id)!).includes('frame');
+    setChosen(null);
+    showHint(null);
+    pickPart(target, isStraight || (now.tilt && !now.turn) ? 'inside' : 'frame');
+  };
+
+  const pickPart = (target: Angling['target'], part: AnglePart) => {
+    setAngling({ target, part });
+    if (target.kind === 'picture') setSelected({ id: target.id, isInside: part === 'inside' });
+  };
+
+  /** Words turn in one line. More than fit into one are the paragraph. */
+  const widened = (target: TextTarget): TextTarget => {
+    const el = blockElement(target.id);
+    const range = el && visibleRange(el, target.start, target.end);
+    if (!el || !range || target.scope === 'paragraph') return target;
+    const wide = [...range.getClientRects()].reduce((sum, { width }) => sum + width, 0);
+    return wide > textBox(el).getClientRects()[0].width ? { ...target, scope: 'paragraph' } : target;
+  };
+
+  /** The strip for what is being turned, as long as it is there. */
+  const describeAngle = () => {
+    if (!angling) return null;
+    const { target, part } = angling;
+    if (target.kind === 'picture') {
+      const block = shown.blocks.find((b) => b.id === target.id);
+      const picture = block && readPicture(block.text);
+      return picture ? { name: picture.alt || 'Picture', inside: pictureParts(picture).length > 1 ? 'Picture' : null, part, angle: pictureAngle(picture, part), snaps: picture.snap } : null;
+    }
+    const choice = textChoiceOf(shown, sheetOf(target.id), target);
+    if (!choice) return null;
+    const hasParts = hasAngleParts(choice);
+    return { name: hasParts ? 'Paragraph' : 'Words', inside: hasParts ? 'Words' : null, part, angle: textAngle(choice, part), snaps: true };
+  };
+  const turning = describeAngle();
+
+  const angleOps = (degrees: number): NoteOp[] => {
+    if (!angling) return [];
+    const { target, part } = angling;
+    if (target.kind === 'picture') return [turnPicture(target.id, part, degrees)];
+    const choice = textChoiceOf(editor.latest().note, savedSheetOf(target.id), target);
+    return choice ? [turnText(choice, part, degrees)] : [];
+  };
+
+  const saveAngle = (degrees: number, group?: string) => {
+    flushSync(() => editor.preview(angleOps(degrees)));
+    if (blockElement(angling?.target.id)?.closest('[data-too-large]')) {
+      editor.preview(null);
+      return onNotice('Too large for the page at this angle');
+    }
+    editor.apply(angleOps(degrees), group);
+  };
+
+  // What is being filled or turned must not be under the panel
   useLayoutEffect(() => {
-    if (!filling || filling.kind === 'page') return;
-    const panel = document.querySelector<HTMLElement>('.fill-panel'); // Still sliding in, so only its layout says where it ends up
-    const box = (filling.kind === 'mask' ? contentRef.current?.querySelector(`[data-mask="${filling.ref}"]`) : blockElement(filling.id))?.getBoundingClientRect();
-    const hidden = panel && box ? Math.min(box.bottom - panel.offsetTop + PANEL_ROOM, box.top - 80) : 0;
+    const target = filling ?? angling?.target;
+    if (!target || target.kind === 'page') return;
+    const panel = document.querySelector<HTMLElement>('.fill-panel, .angle-strip'); // Still sliding in, so only its layout says where it ends up
+    const el = target.kind === 'mask' ? contentRef.current?.querySelector(`[data-mask="${target.ref}"]`) : (contentRef.current?.querySelector(`[data-picture="${target.id}"]`) ?? blockElement(target.id));
+    const words = angling && target.kind === 'text' && target.scope !== 'paragraph' ? visibleRange(el as HTMLElement, target.start, target.end) : null;
+    const box = (words ?? el)?.getBoundingClientRect();
+    const top = pages.isSideways ? 8 : 80; // Of what is seen of the page
+    const hidden = panel && box ? Math.min(box.bottom - panel.offsetTop + PANEL_ROOM, box.top - top) : 0;
     if (hidden > 0) return scrollWhenSettled(scrollerRef.current, hidden);
-  }, [filling]);
+  }, [filling, angling?.target]);
 
   // ------------------------------------------------------------------------------------------ Dial
 
   const runCommand = (command: DialCommand, target: DialTarget) => {
     if (command === 'fill') return setFilling(target);
+    if (command === 'angle' && (target.kind === 'text' || target.kind === 'picture')) return openAngle(target);
     if (command === 'add-picture') return setSheet({ kind: 'picture', use: { to: 'add', at: placeAt(target.x, target.y) } });
     if (command === 'layout') return setSheet({ kind: 'layout', section: (target.kind === 'page' && target.spot?.section) || 0 });
     if (command.startsWith('add-')) return addShape(placeAt(target.x, target.y), command.slice(4) as ShapeName);
@@ -527,7 +607,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   });
 
   const dial = usePageDial({ editor, sheetOf, savedSheetOf, pageOf, content: contentRef, onCommand: runCommand, onNotice });
-  useTypingView(scrollerRef, contentRef, { pages: isFixed ? pages : null, keyboard, isBusy: chosen !== null || dial.target !== null || filling !== null });
+  useTypingView(scrollerRef, contentRef, { pages: isFixed ? pages : null, keyboard, isBusy: chosen !== null || dial.target !== null || filling !== null || angling !== null });
   // The top bar belongs to the app around the page
   const isTopHidden = pages.isSideways && !isTopShown;
   useLayoutEffect(() => {
@@ -610,7 +690,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   };
 
   const canHold = ({ x, y, target, isTouch: isFinger }: HoldPress) => {
-    if (isRawEdit || filling || target.closest('button, input, textarea, [data-no-hold]')) return false;
+    if (isRawEdit || filling || angling || target.closest('button, input, textarea, [data-no-hold], [data-handle="turn"]')) return false;
     const text = textAt(target);
     // With a mouse, a press in the paragraph being typed in is for selecting
     return isFinger || !text?.isContentEditable || selectionAt(text, x, y) !== null || pictureBehind(target, x, y) !== null;
@@ -622,7 +702,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   });
 
   useTextTaps(scrollerRef, {
-    canTap: () => !filling,
+    canTap: () => !filling && !angling,
     isHeld,
     isPicture: (e) => pictureBehind(e.target, e.clientX, e.clientY) !== null,
     onStep: (step) => {
@@ -644,6 +724,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     return key && dragSpacing(choice, key, drag.distance);
   };
   const textDrag = useTextDrag(scrollerRef, { isHeld, resolve: resolveDrag, onPreview: editor.preview, onCommit: (ops) => editor.apply(ops) });
+  const pill = textDrag ?? turnPill;
   const { wasDragged, isPressed } = usePictureDrag(scrollerRef, contentRef, {
     note,
     selectedId,
@@ -653,6 +734,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     onCommit: (ops) => editor.apply(ops),
     onTurn: pages.turn,
     onDragging: pages.hold,
+    onPill: setTurnPill,
     onGuide: (guide) => {
       clearTimeout(guideTimer.current);
       setGridGuide(guide);
@@ -762,11 +844,12 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     if (isBelowText(contentRef.current, spot, el)) beginEditing(el, el.textContent?.length ?? 0);
   };
 
-  /** With the fill panel open, a tap on the page only closes it. */
+  /** With the fill panel or the angle strip open, a tap on the page only closes it. */
   const onClickFirst = useEffectEvent((e: MouseEvent) => {
-    if (!filling || wasDragged()) return;
+    if ((!filling && !angling) || wasDragged()) return;
     e.stopPropagation();
     setFilling(null);
+    setAngling(null);
   });
 
   const onContextMenu = useEffectEvent((e: PointerEvent) => {
@@ -791,7 +874,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   /** A keyboard that is not on the screen takes over marked words as its own selection. */
   const giveToKeyboard = (e: KeyboardEvent) => {
     const active = document.activeElement as HTMLElement | null;
-    if (e.defaultPrevented || !chosen || dial.target || sheet || filling || (active !== document.body && !scrollerRef.current!.contains(active)) || active?.isContentEditable) return;
+    if (e.defaultPrevented || !chosen || dial.target || sheet || filling || angling || (active !== document.body && !scrollerRef.current!.contains(active)) || active?.isContentEditable) return;
     if (e.key === 'Escape') return setChosen(null);
     const isEdit = e.ctrlKey || e.metaKey ? /^[cxv]$/i.test(e.key) : !e.altKey && (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete');
     const el = isEdit ? blockElement(chosen.id) : null;
@@ -1047,7 +1130,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     const besides = !isOn || page.columns !== '1' ? [] : note.blocks.flatMap(({ id, text, kind }) => {
       const picture = kind === 'picture' ? readPicture(text) : null;
       const anchorId = anchorIdOf(note, id);
-      const frame = blockElement(id)?.querySelector('.picture-frame')?.getBoundingClientRect();
+      const found = blockElement(id)?.querySelector<HTMLElement>('.picture-frame');
+      const frame = found && straightBox(found);
       return picture && anchorId && frame && picture.page === null && isBeside(picture) ? [{ id, picture, anchorId, shape: frame.height / frame.width }] : [];
     });
     const turn: NoteOp = { type: 'pageAttrs', section: 0, patch: { fixed: isOn ? true : null } };
@@ -1056,7 +1140,8 @@ export const PageEditor: React.FC<PageEditorProps> = ({
       // Those that have no place yet may not take room from the text
       const waiting = besides.slice(i).map((other): NoteOp => ({ type: 'blockAttrs', id: other.id, patch: { page: '1', under: true } }));
       flushSync(() => editor.preview([turn, ...placed.map(({ op }) => op), ...waiting]));
-      const start = blockElement(anchorId)?.getClientRects()[0];
+      const anchor = blockElement(anchorId);
+      const start = anchor && textBox(anchor).getClientRects()[0];
       const spot = start && spotAt(contentRef.current, start.left + start.width / 2, start.top + 1);
       if (!spot) return;
       const { col, span, down } = picture;
@@ -1108,6 +1193,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
         setSelected(null);
         setChosen(null);
         setFilling(null);
+        setAngling(null);
         setIsRawEdit(false);
       });
     },
@@ -1128,7 +1214,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
     '--side': `${pages.fit.side}px`,
   } as React.CSSProperties;
 
-  const wantsActions = isTouch && !isRawEdit && !sheet && !filling && !dial.target && (words !== '' || (hasCursor && isCaretNew));
+  const wantsActions = isTouch && !isRawEdit && !sheet && !filling && !angling && !dial.target && (words !== '' || (hasCursor && isCaretNew));
   if (hasActions && !wantsActions) setHasActions(false);
 
   // Cut, Copy and Paste come after the last tap, so that a third one does not land on them, and what
@@ -1167,7 +1253,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
   }, [wantsActions, chosen, keyboard]);
 
   return (
-    <div className="contents" data-filling={filling ? '' : undefined} data-actions={hasActions || undefined} data-sideways={pages.isSideways || undefined} data-top-shown={isTopShown || undefined} data-zooming={pages.isZoomed || undefined} data-theme={pageTheme(palette)} style={variables}>
+    <div className="contents" data-filling={filling ? '' : undefined} data-angling={turning ? '' : undefined} data-actions={hasActions || undefined} data-sideways={pages.isSideways || undefined} data-top-shown={isTopShown || undefined} data-zooming={pages.isZoomed || undefined} data-theme={pageTheme(palette)} style={variables}>
       <SpatialCanvas
         scrollerRef={scrollerRef}
         contentRef={contentRef}
@@ -1179,7 +1265,7 @@ export const PageEditor: React.FC<PageEditorProps> = ({
         page={page}
         pages={isFixed ? pages : null}
         sections={sections}
-        room={Math.max(keyboard, filling ? PANEL_PX : 0)}
+        room={Math.max(keyboard, filling ? PANEL_PX : turning ? STRIP_PX : 0)}
         photos={photos}
         palette={palette}
         ripples={ripples}
@@ -1228,13 +1314,13 @@ export const PageEditor: React.FC<PageEditorProps> = ({
       {(notice ?? hint) && (
         <Notice key={notice ?? hint} text={(notice ?? hint)!} isShifted={hasActions} />
       )}
-      {textDrag && (
-        <div aria-live="polite" className="dial-pill drag-pill" style={{ left: Math.min(pageWidth - 90, Math.max(90, textDrag.x)), top: Math.max(8, textDrag.y - 88) }}>
-          {textDrag.text}
+      {pill && (
+        <div aria-live="polite" className="dial-pill drag-pill" style={{ left: Math.min(pageWidth - 90, Math.max(90, pill.x)), top: Math.max(8, pill.y - 88) }}>
+          {pill.text}
         </div>
       )}
 
-      {hasActions && <TextActions hasWords={words !== ''} onCut={cut} onCopy={async () => void ((await copy()) && onNotice('Copied'))} onPaste={paste} />}
+      {hasActions && <TextActions hasWords={words !== ''} onCut={cut} onCopy={async () => void ((await copy()) && onNotice('Copied'))} onPaste={paste} onAngle={() => chosen && openAngle(chosen)} />}
 
       <MoteBar
         canUndo={editor.canUndo}
@@ -1307,6 +1393,16 @@ export const PageEditor: React.FC<PageEditorProps> = ({
           onFile={takeFile}
           onAddress={takeAddress}
           onClose={() => setFilling(null)}
+        />
+      )}
+
+      {turning && (
+        <AngleStrip
+          {...turning}
+          onPart={(part) => pickPart(angling!.target, part)}
+          onPreview={(degrees) => editor.preview(degrees === null ? null : angleOps(degrees))}
+          onCommit={saveAngle}
+          onClose={() => setAngling(null)}
         />
       )}
 

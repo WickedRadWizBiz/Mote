@@ -23,6 +23,7 @@ export const WRAP_PAD = 12; // Between a picture and the text beside it
 const WRAP_ROW_PAD = 6; // Above and below, where the line spacing adds more
 const TOP_PICTURE_PAD = 24; // Below a picture that fills the top of the page
 export const CAPTION_GAP = 6; // Between a picture and its caption
+const EVEN = 0.01; // In the middle, a picture may not change its side because of how numbers are rounded
 const MIN_TEXT = 72; // Less room than this beside a picture stays empty
 
 // --------------------------------------------------------------------------------------- Columns
@@ -118,7 +119,7 @@ export function bandsForColumn(column: number, columns: string, obstacles: Obsta
   const [start, end] = [x + left, x + width - right];
   const near = obstacles
     .filter((o) => o.page === page && o.rect.x < end && o.rect.x + o.rect.width > start)
-    .map((obstacle) => ({ obstacle, isTextLeft: obstacle.rect.x - start >= end - obstacle.rect.x - obstacle.rect.width }));
+    .map((obstacle) => ({ obstacle, isTextLeft: obstacle.rect.x - start >= end - obstacle.rect.x - obstacle.rect.width - EVEN }));
   const cap = caps.find((c) => c.column === column);
 
   const bands: Band[] = [];
@@ -175,13 +176,16 @@ export function pageRect({ col, span, rows, row }: PagePlace, bleed = false): Re
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-/** The nearest place on the page for a rectangle: whole columns and rows, or free to 1/100 without snapping. */
-export function pagePlaceFor({ x, y, width, height }: Rect, snap: boolean): PagePlace {
+/**
+ * The nearest place on the page for a rectangle: whole columns and rows, or free to 1/100 without snapping.
+ * The straight frame of a turned picture may reach some columns past the margins.
+ */
+export function pagePlaceFor({ x, y, width, height }: Rect, snap: boolean, past = 0): PagePlace {
   const fix = snap ? Math.round : round2;
   const span = clamp(fix((width + PAGE.gap) / PITCH), 1, 6);
   const rows = clamp(fix(height / PAGE.row), 2, PAGE_ROWS);
   return {
-    col: clamp(fix((x - PAGE.side) / PITCH + 1), 1, round2(7 - span)),
+    col: clamp(fix((x - PAGE.side) / PITCH + 1), 1 - past, round2(7 + past - span)),
     span,
     rows,
     row: clamp(fix(y / PAGE.row + 1), 1, round2(PAGE_ROWS + 1 - rows)),

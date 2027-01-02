@@ -2,6 +2,7 @@
 
 import { PAGE } from '../utils/pageFlow';
 import { Rect } from '../utils/pageGrid';
+import { straightBox, textBox } from './turnedText';
 
 /** A point on a page, in page pixels. */
 export interface Spot {
@@ -40,9 +41,9 @@ export function spotAt(content: HTMLElement | null, clientX: number, clientY: nu
   return point && spotOnStrip(content, point.x, point.y);
 }
 
-/** Where something is shown, on the page that holds its middle. */
+/** Where something is shown, on the page that holds its middle. The frame of a turned picture counts as it is before the turn. */
 export function placeOnPaper(content: HTMLElement | null, el: HTMLElement): { spot: Spot; rect: Rect } | null {
-  const box = el.getBoundingClientRect();
+  const box = straightBox(el);
   const [from, to] = [stripPoint(content, box.left, box.top), stripPoint(content, box.right, box.bottom)];
   const spot = from && to && spotOnStrip(content, (from.x + to.x) / 2, (from.y + to.y) / 2);
   if (!spot) return null;
@@ -60,12 +61,12 @@ export function textAfter(content: HTMLElement | null, spot: Spot): string | nul
   const scale = start.width / flow.offsetWidth;
   const at = order(strip.left + (spot.index * PAGE.width + spot.x) * scale, strip.top + spot.y * scale);
   const texts = [...flow.querySelectorAll<HTMLElement>('.mote-text[data-block]')];
-  return texts.find((el) => order(el.getClientRects()[0].left, el.getClientRects()[0].top) >= at)?.dataset.block ?? null;
+  return texts.find((el) => order(textBox(el).getClientRects()[0].left, textBox(el).getClientRects()[0].top) >= at)?.dataset.block ?? null;
 }
 
 /** Whether a point comes after the last line of a paragraph, in reading order. */
 export function isBelowText(content: HTMLElement | null, spot: Spot, el: HTMLElement): boolean {
-  const last = [...el.getClientRects()].at(-1);
+  const last = [...textBox(el).getClientRects()].at(-1);
   const strip = stripIn(content);
   if (!last || !strip) return false;
   const [from, to] = [stripPoint(content, last.left, last.top)!, stripPoint(content, last.right, last.bottom)!];

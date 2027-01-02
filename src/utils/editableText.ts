@@ -1,3 +1,5 @@
+import { readAngle } from './angles';
+import { attrMap } from './attrs';
 import { letterFill } from './fills';
 import { Insert, RichNode, emphasisMarks, parseNodes, plainText, splitPieces, visibleAt, wordMarks } from './richText';
 import { readLook } from './styles';
@@ -27,8 +29,23 @@ export function writeParagraphText(target: HTMLElement, text: string): void {
     el.append(heading);
   }
 
+  // Turned words have their room in the line from the page, not from the text
+  const now = target.cloneNode(true) as HTMLElement;
+  for (const words of now.querySelectorAll<HTMLElement>('.turned-words')) words.style.removeProperty('margin-block');
   // Replacing content makes the browser forget how to undo typing in it, so only do it for a change
-  if (target.innerHTML !== el.innerHTML) target.replaceChildren(...el.childNodes);
+  if (now.innerHTML !== el.innerHTML) target.replaceChildren(...el.childNodes);
+}
+
+/** Where words with an angle go: together with those right before them at the same angle, or they would turn one by one. */
+function turnedHome(parent: HTMLElement, angle: number): HTMLElement {
+  const last = parent.lastChild;
+  if (last instanceof HTMLElement && last.dataset.angle === String(angle)) return last;
+  const home = document.createElement('span');
+  home.className = 'turned-words';
+  home.dataset.angle = String(angle);
+  home.style.rotate = `${angle}deg`;
+  parent.append(home);
+  return home;
 }
 
 function appendNodes(parent: HTMLElement, nodes: RichNode[]): void {
@@ -36,11 +53,12 @@ function appendNodes(parent: HTMLElement, nodes: RichNode[]): void {
     if (node.kind === 'text') {
       parent.append(node.text);
     } else if (node.kind === 'words') {
+      const angle = readAngle(attrMap(node.attrs).get('turn'));
       const words = document.createElement('span');
       words.dataset.attrs = node.attrs;
       styleWords(words, node.attrs);
       appendNodes(words, node.children);
-      parent.append(words);
+      (angle ? turnedHome(parent, angle) : parent).append(words);
     } else {
       const el = document.createElement(node.kind === 'bold' ? 'strong' : 'em');
       appendNodes(el, node.children);

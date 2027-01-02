@@ -1,4 +1,4 @@
-/** Cut, Copy and Paste for the thumb, in place of the phone's own menu. */
+/** Cut, Copy, Paste and Angle for the thumb, in place of the phone's own menu. */
 
 import React from 'react';
 
@@ -7,9 +7,10 @@ interface TextActionsProps {
   onCut: () => void;
   onCopy: () => void;
   onPaste: () => void;
+  onAngle: () => void;
 }
 
-export const TextActions: React.FC<TextActionsProps> = ({ hasWords, onCut, onCopy, onPaste }) => (
+export const TextActions: React.FC<TextActionsProps> = ({ hasWords, onCut, onCopy, onPaste, onAngle }) => (
   // The cursor and the keyboard stay while a button is pressed
   <div role="toolbar" aria-label="Text" className="text-actions" onMouseDown={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
     {hasWords && (
@@ -25,5 +26,10 @@ export const TextActions: React.FC<TextActionsProps> = ({ hasWords, onCut, onCop
     <button type="button" onClick={onPaste}>
       Paste
     </button>
+    {hasWords && (
+      <button type="button" onClick={onAngle}>
+        Angle
+      </button>
+    )}
   </div>
 );
