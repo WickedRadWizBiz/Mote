@@ -3,6 +3,8 @@
  * Computes solar coordinates, atmospheric phase, and OKLab-approximated pigment palettes.
  */
 
+import { TIME_ZONE_COORDINATES } from './timeZoneCoordinates';
+
 export type AtmosphericMode = 'daylight' | 'night' | 'dynamic';
 
 export type SolarPhase = 'sunrise' | 'daylight' | 'goldenHour' | 'dusk' | 'night';
@@ -25,34 +27,60 @@ export interface Coordinates {
   longitude: number;
 }
 
+const DEFAULT_COORDINATES: Coordinates = { latitude: 37.77, longitude: -122.41 };
+const J2000_MS = Date.UTC(2000, 0, 1, 12);
+const MS_PER_DAY = 86_400_000;
+const RAD = Math.PI / 180;
+
 /**
- * Calculates solar elevation angle (-90 to +90 degrees)
- * based on date and approximate coordinates.
+ * Estimates where the device is from its time zone, without asking for location permission.
+ * Accurate to the zone's reference city, so the sun can be off by up to an hour or so
+ * at the far edges of a wide zone.
+ * `timeZone` must be the device's own zone: the fallback reads the device's UTC offset.
  */
-export function calculateSolarAngle(date: Date, coords: Coordinates = { latitude: 37.77, longitude: -122.41 }): number {
-  const dayOfYear = getDayOfYear(date);
-  const hour = date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
+export function getDeviceCoordinates(
+  timeZone: string | undefined = Intl.DateTimeFormat().resolvedOptions().timeZone,
+  now: Date = new Date(),
+): Coordinates {
+  const known = timeZone && Object.hasOwn(TIME_ZONE_COORDINATES, timeZone) ? TIME_ZONE_COORDINATES[timeZone] : undefined;
+  if (known) return { latitude: known[0], longitude: known[1] };
 
-  // Solar declination approx in radians
-  const declination = 23.45 * Math.sin(((360 / 365) * (dayOfYear - 81) * Math.PI) / 180) * (Math.PI / 180);
-
-  // Solar time approximation
-  const timeOffset = (coords.longitude * 4) / 60; // hours
-  const solarTime = (hour + timeOffset + 24) % 24;
-  const hourAngle = (solarTime - 12) * 15 * (Math.PI / 180);
-
-  const latRad = coords.latitude * (Math.PI / 180);
-
-  const sinElevation = Math.sin(latRad) * Math.sin(declination) + Math.cos(latRad) * Math.cos(declination) * Math.cos(hourAngle);
-  const elevationDeg = Math.asin(Math.max(-1, Math.min(1, sinElevation))) * (180 / Math.PI);
-
-  return elevationDeg;
+  // Zones without a city (e.g. "UTC"): the standard UTC offset gives the longitude, 15 degrees per hour.
+  // It says nothing about latitude, so that stays a fixed northern guess.
+  const year = now.getFullYear();
+  const standardOffsetMinutes = Math.max(
+    new Date(year, 0, 1).getTimezoneOffset(),
+    new Date(year, 6, 1).getTimezoneOffset(),
+  );
+  return { latitude: DEFAULT_COORDINATES.latitude, longitude: -standardOffsetMinutes / 4 };
 }
 
-function getDayOfYear(date: Date): number {
-  const start = new Date(date.getFullYear(), 0, 0);
-  const diff = date.getTime() - start.getTime() + (start.getTimezoneOffset() - date.getTimezoneOffset()) * 60 * 1000;
-  return Math.floor(diff / (1000 * 60 * 60 * 24));
+/**
+ * Calculates solar elevation angle (-90 to +90 degrees) at an instant and place.
+ *
+ * Works from the absolute instant (UTC), never the device's wall clock: longitude is
+ * measured from Greenwich, so adding it to local time would count the time zone twice.
+ * Uses the US Naval Observatory's low-precision solar coordinates, good to a small
+ * fraction of a degree. Atmospheric refraction is not included.
+ */
+export function calculateSolarAngle(date: Date, coords: Coordinates = getDeviceCoordinates()): number {
+  const days = (date.getTime() - J2000_MS) / MS_PER_DAY;
+
+  // Sun's position along its yearly path
+  const meanAnomaly = (357.529 + 0.98560028 * days) * RAD;
+  const meanLongitude = 280.459 + 0.98564736 * days;
+  const eclipticLongitude = (meanLongitude + 1.915 * Math.sin(meanAnomaly) + 0.02 * Math.sin(2 * meanAnomaly)) * RAD;
+  const obliquity = (23.439 - 0.00000036 * days) * RAD;
+  const declination = Math.asin(Math.sin(obliquity) * Math.sin(eclipticLongitude));
+  const rightAscension = Math.atan2(Math.cos(obliquity) * Math.sin(eclipticLongitude), Math.cos(eclipticLongitude));
+
+  // Earth's rotation: angle between the local meridian and the sun
+  const greenwichSiderealDeg = (18.697374558 + 24.06570982441908 * days) * 15;
+  const hourAngle = (greenwichSiderealDeg + coords.longitude) * RAD - rightAscension;
+
+  const latRad = coords.latitude * RAD;
+  const sinElevation = Math.sin(latRad) * Math.sin(declination) + Math.cos(latRad) * Math.cos(declination) * Math.cos(hourAngle);
+  return Math.asin(Math.max(-1, Math.min(1, sinElevation))) / RAD;
 }
 
 /**
