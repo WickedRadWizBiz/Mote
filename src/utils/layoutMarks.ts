@@ -122,8 +122,13 @@ export function takeBackAttrs(raw: string, kind: MarkedKind): { raw: string | nu
 
 /** The same without a mark, but with a `by` or `was` of the person whose place it took. */
 function withoutMark(raw: string): string {
-  const own = parseAttrs(readMark(raw)?.was ?? '').filter(({ key }) => (MARK_KEYS as readonly string[]).includes(key));
-  return patchAttrs(unmarked(raw), Object.fromEntries(own.map(({ key, value }) => [key, value])));
+  const before = parseAttrs(readMark(raw)?.was ?? '');
+  const patch: AttrPatch = {};
+  for (const key of MARK_KEYS) {
+    const values = before.flatMap((attr) => (attr.key === key ? [attr.value] : []));
+    if (values.length > 0) patch[key] = values.length === 1 ? values[0] : values.map(String);
+  }
+  return patchAttrs(unmarked(raw), patch);
 }
 
 /** A note for other apps: the same to the letter, but without what layouts noted for each other. */

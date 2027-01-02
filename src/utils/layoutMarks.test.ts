@@ -67,4 +67,6 @@ test('an exported note keeps what a person wrote as by or was, also under the ma
     assert.match(out, /^!\[A :: .*by:Ann%2C 1987.*\]/m, id);
     assert.match(out, /^!\[A :: .*was:here.*\]/m, id);
   }
+  const twice = withoutMarks(joinNote(applyLayout(parseNote(own.replace('by:Ann, size', 'by:Ann, by:Bo, size')), 0, LAYOUTS[0].id).note));
+  assert.match(twice, /^\/text .*by:Ann, by:Bo\b/m, 'also when it is there twice');
 });

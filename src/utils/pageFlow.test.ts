@@ -243,3 +243,16 @@ test('the room beside a drop cap counts the pictures there', () => {
   assert.equal(at(60, 120, [picture]), 100 - 12, 'the narrowest row counts');
   assert.equal(at(60, 120, [{ ...picture, wrap: 'jump' }]), 0);
 });
+
+test('every drop cap of a column gets its room', () => {
+  const caps = [
+    { column: 0, y: 0, height: 60, width: 50 },
+    { column: 0, y: 120, height: 60, width: 70 },
+    { column: 1, y: 240, height: 60, width: 90 },
+  ];
+  const width = columnBox(0, '2').width;
+  const plain = bandsForColumn(0, '2', []);
+  const bands = bandsForColumn(0, '2', [], 0, caps);
+  const taken = (top: number, bottom: number) => roomBetween(plain, width, top, bottom) - roomBetween(bands, width, top, bottom);
+  assert.deepEqual([taken(0, 60), taken(66, 114), taken(120, 180), taken(240, 300)], [50, 0, 70, 0]);
+});

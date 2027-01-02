@@ -255,10 +255,10 @@ export const SectionFlow: React.FC<SectionFlowProps> = (props) => {
       const width = widthOfCap(el);
       const lineHeight = parseFloat(getComputedStyle(el).lineHeight);
       const middle = (after.top + after.height / 2 - box.top) / scale;
-      // From the first line into the last one, but not past them, or the blocks above and below give way too
-      const y = Math.max(0, Math.ceil((middle - lineHeight / 2) / STEP - 0.1) * STEP);
-      const height = Math.round(((CAP_LINES + (hasTail(el) ? 1 : 0)) * lineHeight) / STEP) * STEP - 2 * STEP;
-      const hasRoom = roomBetween(bandsForColumn(column, columns, obstacles), boxWidth, y, y + height) - width >= BESIDE_CAP;
+      // From within the first line into the last one, but not past them, or the blocks above and below give way too, and then a cap above
+      const y = Math.max(0, Math.ceil((middle - lineHeight / 2) / STEP - 0.1) * STEP) + STEP;
+      const height = Math.round(((CAP_LINES + (hasTail(el) ? 1 : 0)) * lineHeight) / STEP) * STEP - 3 * STEP;
+      const hasRoom = roomBetween(bandsForColumn(column, columns, obstacles), boxWidth, y - STEP, y + height) - width >= BESIDE_CAP;
       next.caps[el.dataset.block!] = hasRoom ? { column, y, height, width } : { column, y: 0, height: 0, width: 0 };
     }
 
